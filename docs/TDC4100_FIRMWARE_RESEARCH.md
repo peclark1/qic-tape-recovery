@@ -575,3 +575,37 @@ These are feasible inputs to the local branch model, not proven reachable states
 New [retry-path audit](../scripts/audit_tdc4100_retry_paths.py) verifies exact firmware anchors and calculated branch targets and models the local branch decisions following $7017. It checks 819200 combinations (limits 0..24, all 256 counter values, two flag states, pre/post values 0/210/211/65535, V state and profile state). A hypothetical explicit zero guard before $a72e selects the existing limit-exit branch for all zero cases, and leaves all positive-limit branch decisions unchanged in the model. This is a bounded high-level model with abstract callee outcomes; it does not execute machine code or establish correct register state at a patched exit, caller cleanup, state reachability or physical motion. Local run passed after correcting initial opcode anchor offsets. A guard is a design candidate, not yet an executable patch. In particular $a796 stores A to $38be on the flag-clear exit, and $a79d calls $b8be on the flag-set exit; a future implementation must preserve required register values and status behavior, not just redirect PC. Do not blanket-change BEQ to BCC, eliminate the special branch for all limits, or replace $7017 without understanding those side effects.
 
 Next firmware-first task: trace $a6f4 caller dispatch and $9c3b/$9cbc/$9c7a, classify actual reread vs required positioning/cleanup, and choose a verified insertion point for a zero-specific guard that leaves positive settings unchanged. Transfer CRC still unvalidated (original padding discrepancy and controller initialization), and recovery procedure remains an unresolved deployment risk. Speed deferred.
+
+## Concrete zero-guard candidate, tested in memory only
+
+Reopened original specimen; SHA-256 unchanged. Original validator, startup checksum, exact zero-validator candidate and prior retry-path audit rerun successfully. Bank B CPU $f385–$ffbf (file 0x1e785–0x1f3bf) is 3131 contiguous FF bytes, immediately after RTS at $f384 and before the interrupt vector area at $ffc0. A whole-file literal scan found no big-endian $f385 address reference. This is a candidate code cave, NOT proof of unused space or absence of indexed references. It lies inside the verified startup checksum coverage.
+
+Candidate hook replaces the four bytes at bank B $a72e (file 0x19b2e), original 13 f4 20 08 (BRCLR $f4,#$20,$a73a), with 7e f3 85 01 (JMP $f385; NOP). The existing JSR $7017 at $a72b and the special FD path are unchanged. Proposed 32-byte stub:
+
+```asm
+f385 PSHA
+f386 TPA
+f387 PSHA
+f388 TST $2013
+f38b BEQ $f39a
+f38d PULA
+f38e TAP
+f38f PULA
+f390 BRCLR $f4,#$20,$f397
+f394 JMP $a732
+f397 JMP $a73a
+f39a PULA
+f39b TAP
+f39c PULA
+f39d LDAA #0
+f39f CMPA $2013
+f3a2 JMP $a792
+```
+
+For positive limits the stub restores A and CCR, reproduces the displaced branch, and resumes at exactly the original continuation address. For zero it reproduces A=0 and the CMPA flags from the stock equality path with count zero, even if the actual counter is nonzero, before transferring to the existing limit exit. It does not modify B/X/Y or the net stack pointer; it does temporarily use two stack bytes. Interrupt timing, concurrent changes to limit/flags, stack headroom and downstream exit state beyond A/CCR have not been validated. The guard addresses the local post-$7017 counterexamples, not all physical error recovery.
+
+New [audit_tdc4100_zero_guard.py](../scripts/audit_tdc4100_zero_guard.py) executes actual candidate instruction bytes using a small bounded interpreter of the relevant HC11 opcodes. It tests 38400 cases (25 limits, all 256 initial CCR byte values, two control flag states, three accumulator values), comparing positive-limit continuation PC/A/CCR against original BRCLR and zero PC/A/CCR against the original equality path with zero counter. Another 512 zero-limit cases cover all counter values with both flag states. All 38912 passed locally; balanced modeled stack checked at each stop. This is not a full HC11 emulator and does not simulate interrupts or called routines. The candidate is constructed in RAM only and never emitted.
+
+Combined with prior validator byte modification, the revised candidate changes 39 bytes including the four-byte stored startup checksum field (only two of those checksum bytes differ). Recomputed startup sum 0x009ec98d. Conditional MSB-first full-payload CRC XOR delta is 0xc8edf8e9; applied to the original trailer under that unverified transfer model would give 0xe7ab4d14. Neither is a validated transfer CRC; original distribution padding remains unknown.
+
+Further direct-call scan confirms $a6f4 only has exact JSR anchors at $a45e and $a4c2 within the high window. $9c3b also has six other direct JSR anchors ($a07f,$a38c,$a57b,$a670,$a712,$a95f). $9cbc also called at $a686, $9c7a at $a6c0,$a964,$af3f,$b2ec,$b3d5. Their broader usage argues against indiscriminately bypassing those helpers; no assertion of their physical meaning. Next firmware-first priority: classify special FD path, upstream $7017 and later $b544/$b83c continuation, establish whether cave is safe and verify actual exit state including caller cleanup. Independent restoration investigation deferred by user; remains a deployment risk. No hardware commands, image file, or flash modification produced.
