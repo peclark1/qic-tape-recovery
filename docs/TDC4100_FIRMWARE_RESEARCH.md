@@ -367,3 +367,39 @@ Bank B CPU $a755 increments candidate counter $38ca, then branches according to 
 The $79c8 routine uses the selected nonzero signed byte's magnitude, multiplies it by the unsigned byte at $371d (MUL), stores the 16-bit product at $371a, and negates the word if the original sign was negative. For zero, CLRB has already made D=0 and the BEQ at $79cc targets the STD $371a at $79e3: the routine explicitly stores zero. The nonnegative branch at $79db instead targets the register-restoration sequence at $79e6. $7a3e reads/adds $371a to another word and calls further routines, including $779f and $95d7. Exact bytes at file 0x16dc8 (CPU $79c8) are `37 36 5f 4d 27 15 36 2a 01 40 f6 37 1d 3d fd 37 1a 32 4d 2a 09 cc 00 00 b3 37 1a fd 37 1a 32 33 39`.
 
 This is a plausible numerical head-offset sequence, consistent with the documented reread head repositioning, but the units and physical actuator routine are not established. Do not label the table entries quarter tracks or treat the table as a confirmed motion count. The zero-limit BEQ at $a740 skips the table-selection path under its normal condition. The earlier conditional bypass and preceding calls remain unresolved. The exact validator candidate and startup checksum audits were rerun successfully on the original 0801 specimen; no transfer CRC match or modified image is claimed. Speed research remains deferred.
+
+## Follow-up: documented transfer polynomial and reconstructed READ BUFFER image
+
+All four previously published audits were rerun locally against the exact original specimen (and the original diagnostics for the RAM audit); all passed. No drive commands were sent from this environment.
+
+The complete indexed text of the [May 1997 SCSI-2 specification](https://bitsavers.trailing-edge.com/pdf/tandbergData/qic_tape/4000/423042_TDC_4000_Series_SCSI-2_Interface_Functional_Specifications_May97.pdf), printed page 32-6 (§32.7, PDF page index 293), was finally accessible. It explicitly defines the CRC over the complete 131072-byte header+data payload and gives the polynomial x^32+x^28+x^26+x^19+x^17+x^10+x^6+x^2+1 (normal 0x140a0445). This supersedes the previous qualification that the polynomial was only confirmed for tape blocks. The CRC initial register state and output convention are not specified in that section. It describes version 8.06, not necessarily every detail of 0801. Screenshot retrieval failed (cache miss). Section 20.4.7 confirms the use of the data buffer to assemble the returned microcode.
+
+### Exact readback dispatch
+
+At file 0x0bff3 (bank A CPU $c5f3), seven 7-byte descriptor entries contain the buffer ID, big-endian handler address and 32-bit capacity:
+
+| ID | Handler | Capacity |
+|---|---|---:|
+| 0 | $c796 | 262144 |
+| 1 | $c7ac | 9784 |
+| 2 | $c7ac | 152 |
+| 3 | $c7ac | 928 |
+| 4 | $c7ac | 512 |
+| 5 | $c7ac | 8192 |
+| 6 | $c7d7 | 131076 |
+
+The $c7d7 handler bounds the requested offset and calls $8dd9, then LDX #0; JSR $4c39 at file 0x0c1f2. Afterward it prepares the requested transfer. $4c39 (file 0x04639) clears $08 bit 0x20 and loops twice, filling with FF and copying CPU windows $0800 (0x600 bytes), $1000 (0x1000 bytes), $4000 (0xc000 bytes) into the data buffer; it sets the bank bit between iterations. At the end it clears the bank bit, restores X and calls $4f02 at file 0x046b3. The $4f02 trampoline (file 0x04902) loads X with $f050 and jumps to $4cf0, the cross-bank call mechanism. This is a reconstruction routine, not a straight linear chip read.
+
+The bank B $f050 routine at file 0x1e450 has two loops: Y begins at $2000, B counts four bytes with X advanced by $0200, then 45 bytes with original X and X+$0100. It calls $488d to fetch a byte and $5082 to send it through a data-buffer controller access. $488d (file 0x13c8d) saves and restores direct register $5d, temporarily clears bit 0x08, reads the byte at Y, and returns it in A. The MC68HC11F1 data sheet §4.5 identifies $5d after remapping as CSCTL; bit 3 GCSPR changes priority between program and general-purpose chip selects. Thus the routine deliberately fetches the header/trailer from an overlapping memory selection, not the normal working RAM seen in buffer 05. The actual physical source is not established. $5082 (file 0x14482) calls $48a8, then stores A at $0418 and calls $48f7 and $48ee. $48a8 writes X to $0428 and B to $042a. The X:B addressing and loop lengths strongly support the interpretation that four bytes are copied to buffer offset 0x20000 and 45 duplicated header bytes to offsets 0 and 0x10000. There is no demonstrated CRC calculation in this copy path.
+
+The captured payload tail 0x1f400..0x1ffff is exactly 3072 ASCII spaces. The high-window copies end at 0x1f400 exclusive in bank B. The observed copy/fill path does not obviously initialize that final padding, suggesting a possible stale scratch-buffer area; this is a hypothesis, not a measured fact. Testing alternative substitutions (tail FF or zero; gaps zero or spaces; both header regions all FF or zero; unchanged choices included) under normal/reflected polynomial, zero/all-ones seed and common output transforms did not reproduce 2f46b5fd. This does not establish the original padding or CRC seed. The stored trailer may be copied from metadata for a different original byte representation.
+
+### Guarded hardware discriminator
+
+New [probe_tdc4100_readback_padding.py](../scripts/probe_tdc4100_readback_padding.py) uses an empty idle revision-0801 drive only. It reads buffer 6 and checks the corresponding two ranges in volatile buffer 0. It writes 16 distinctive bytes at buffer 0 offset 0x1f400 and 4 at 0x20000, verifying each through READ BUFFER ID0, then reads buffer 6 again and reports whether each marker survives. It restores and verifies the two original scratch slices in a finally block. **Only WRITE BUFFER mode 2 ID 0 is allowed**, never mode 4 or 5, no tape commands, no settings changes. The script intentionally alters volatile data-buffer contents, which is why no tape or active job is allowed. Section 32.4 documents mode 2 as data-buffer writes; the original firmware's write handler also recognizes mode 2 ($c284 onwards). Hardware acceptance has not yet been tested. If either marker cannot be verified or baseline ID0 does not match ID6, stop and preserve logs. Do not use the probe during archival reads. Python compilation, exact CDB tests and a simulated sg_raw test (padding survives, trailer restored, cleanup verified) passed locally. Simulation is not hardware validation.
+
+Interpretation: a surviving padding marker with original trailer restored would directly demonstrate that exported padding is not reconstructed and trailer is independently copied. If both markers disappear, the proposed padding hypothesis is weakened. If trailer marker survives, the readback does not necessarily retrieve an authentic trailer. Compare all bytes, not just those markers. No flash-save command should be used to test CRC acceptance. The original firmware specimen remains immutable.
+
+### Recovery limit exit refinement
+
+At bank B $a792 (file 0x19b92), exact bytes `12 f4 20 07 b7 38 be 86 0b 20 0b bd b8 be ce b6 d6 ff 38 bc 86 0c 0d 20 01 0c 0a 39` show two paths from the retry-limit equality branch: if $f4 bit 0x20 is clear, store A to $38be and return A=0x0b; if set, call $b8be, store $b6d6 to $38bc and return A=0x0c. Both go through SEC at $a7a8, CLV and RTS. The alternate $a7ab exit clears carry. These are internal status codes; their host sense translation is still unresolved. This confirms the normal equality-limit path is a distinct exit with carry set, rather than only skipping an increment. It does not prove that earlier calls are motion-free, or establish the safety of forcing that exit in the special bypass path. No change to recovery logic or firmware was produced. Speed work remains deferred.
