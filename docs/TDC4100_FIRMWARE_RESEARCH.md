@@ -143,7 +143,7 @@ Run from the repository root: `python3 scripts/audit_tdc4100_0801.py /path/to/td
 
 ### Retry execution is not equivalent to the validator
 
-Region B, CPU $a72b, calls $7017 before checking $f4 bit 0x20 at $a72e. If that bit is clear or the unsigned value at $38c3 exceeds $00d2, control skips the equality comparison at $a73d. Both skip paths go to $a742, not the exit at $a792. The later $38ca increment at $a755–$a75b is therefore not unconditionally prevented by a zero limit. The increment also depends on the result of a later calculation. This directly establishes a bypass of the comparison; it does not establish the conditions under which it executes on real read errors. The role of $7017 and the flags must be traced before changing the validator.
+Region B, CPU $a72b, calls $7017 before checking $f4 bit 0x20 at $a72e. Correction from recalculating the relative branch targets against the exact image: BRCLR $f4,#$20,+8 at $a72e targets $a73a, the load immediately before the equality comparison, not $a742. If the bit is clear, the comparison is executed. Only if the bit is set AND the unsigned value at $38c3 exceeds $00d2 does the BHI at $a738 skip the comparison and target $a742. The later $38ca increment at $a755–$a75b additionally requires the post-call value at $38c3 to be <= $00d2. A zero limit cannot yet be assumed to prevent all motion, but the bypass is more constrained than originally reported. The increment also depends on the result of a later calculation. This directly establishes a bypass of the comparison; it does not establish the conditions under which it executes on real read errors. The role of $7017 and the flags must be traced before changing the validator.
 
 The $390c comparisons at $b544 and $b83c both clear $72 bit 0x20 on reaching the limit. In the first path control rejoins at $b553, bounds Y against $01a4 and continues with a nontrivial command preparation sequence. In the second, it rejoins at $b84d and branches on another flag/quantity. Neither is an immediate return. Region A sets $72 bit 0x20 at file offsets 0x0686f and 0x075a6; these sites are potential producers of the flag. The flag is not yet named. A host-selected zero count may therefore still permit transport positioning or other recovery operations.
 
@@ -258,3 +258,39 @@ BNE   invalid
 Bytes at 0x0a5b9: e600c40fc1022304c10f261508a60027048108260b. This corroborates the host-side speed field and the block-descriptor-length zero path. The local validator explicitly permits 0x0f as an additional value, unlike the 1991 documented 0–2 range; the handler maps it to 1. It is not necessary to test that undocumented value, and this local branch alone does not prove end-to-end acceptance. The proposed hardware experiment uses only documented 1 and 2.
 
 The header validator calls from the surrounding MODE SELECT path are corroborated by a JSR $ab91 at file 0x0a565 (entry begins with the parameter-length handling). No hardware acceptance test has been run yet.
+
+## Follow-up: zero-retry priority and completed speed-request experiment
+
+Primary goal: zero physical error-recovery rereads on normal READ commands, particularly for fragile QIC-120 cartridges. Speed research is secondary and deferred until this goal is demonstrated. Do not conflate error recovery with ordinary streaming backhitch, reference-track acquisition or tape positioning. Retain the initial read, partial returned data, residual and sense, and existing ECC behavior where applicable.
+
+The new speed-experiment ZIP was read directly. All four CPU dumps are 9784 bytes and all MODE SENSE responses are 100 bytes. Baseline/high/high-repeat/restored values:
+
+| Field | Baseline | High | High repeat | Restored |
+|---|---:|---:|---:|---:|
+| Reported speed | 0 | 2 | 2 | 0 |
+| $201b | 1 | 2 | 2 | 1 |
+| $201a | 4 | 4 | 4 | 4 |
+| $288e | 9 | 9 | 9 | 9 |
+| $3587 | 0 | 0 | 0 | 0 |
+
+The only MODE SENSE change was byte 2 (0x10 to 0x12). All four EEPROM slices are identical. The restored MODE SENSE response matches baseline exactly. Across both high-speed samples, exactly two CPU dump offsets differ from both equal baseline/restored values: 0x0653 (1 to 2) and 0x1333 (0x10 to 0x12). No tape motion or actual speed change was tested. This supersedes the pending status of the earlier speed experiment; no more speed tests are requested now.
+
+### Why one configured retry is not necessarily one physical reread
+
+The August 1997 [reference manual](https://manualzz.com/doc/7797170/430508_tdc_4000_series_reference_manual_aug97.pdf), section 7.3.6, describes a cycle of two rereads each at centered and two quarter-track-offset head positions. It says that the cycle may be repeated according to the MODE SELECT count. This is evidence that a setting of one can entail multiple physical rereads, not a measured count on revision 0801. The 1991 and 1997 SCSI error-recovery page specifications separately document a minimum read retry count of one. Disabling ECC (DCR) is not a zero-retry control.
+
+### Additional direct setter and callers
+
+Exact-image scanning of unprefixed extended STAA $2013 reveals a separate leaf routine at file 0x07c3d (region A CPU $823d), bytes b7201339. It does not validate its input. Two exact JSR $823d occurrences:
+- File 0x00e50: 2aa617bd823d (the relevant instruction starts at 0x00e51, LDAA $17,X; JSR $823d at 0x00e53). Before this, the surrounding routine accesses a parameter structure via LDX $2845 at 0x00dcc and checks several fields. The routine also overrides other drive configuration. It is a candidate test/diagnostic path; input provenance, command mapping, range checks upstream and cleanup remain to be determined.
+- File 0x00edf: 8618bd823d (LDAA #24; JSR $823d at 0x00ee1), followed by other configuration calls. Do not assume the setter is publicly callable or that a temporary zero survives a return to ordinary READ.
+
+Both sites are in the partially mapped lower region; call target is corroborated by the established high-window mapping. No diagnostic command will be sent based only on these snippets. Some diagnostic operations overwrite media.
+
+### Corrected control-flow and remaining gates
+
+Exact bytes at file 0x19b2b–0x19b5b:
+`bd701713f42008fe38c38c00d22208b638cab120132750fc38c3bd9c3b29632000fc38c31a8300d22256f638ca5cf738ca`.
+The three relative branch destinations are $a73a (BRCLR), $a742 (BHI), and $a792 (BEQ). The branch at $a753 goes to $a7ab when the post-call value at $38c3 exceeds 210. This corrects the earlier erroneous BRCLR target. The two unsigned $390c comparison sites still skip the increments at zero, but join subsequent code rather than immediately returning. No physical no-reread claim yet.
+
+Next: trace the direct setter's callers and $2845 producer; identify the operation behind $7017/$748a and $9c3b; verify the actual zero MODE SELECT rejection on empty hardware if not already logged; establish an independent recovery path and the firmware integrity algorithm before persistent changes. Both offline audit programs passed again on the actual 0801 capture and original diagnostic ZIP. Exact image SHA-256 unchanged. No firmware image, EEPROM or RAM bytes deposited publicly; no new firmware or RAM writes performed.
