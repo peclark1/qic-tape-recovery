@@ -236,3 +236,25 @@ The $90b5 routine maps selections 1 and 2 to candidate profile selectors 4 and 7
 The next experiment is the speed-request analogue of the retry differential test: capture baseline MODE SENSE, combined CPU memory, and EEPROM; issue a header-only MODE SELECT(6), PF=1, SP=0, buffered mode preserved, no block descriptor and no pages, requesting speed 2; capture again; select speed 1 and capture; verify original EEPROM and mode settings. Do not send speed zero to restore a previous speed. If baseline is default/low, explicit low selects internal 1; confirm actual MODE SENSE and CPU memory. Do not proceed if the baseline is unexpected or the drive has a cartridge or active job. Power-cycle if a temporary configuration cannot be restored, after checking saved settings. Header-only acceptance on this exact revision is not yet tested. No tape movement is requested and no inference about actual QIC-120 motion is warranted. Compare CPU dump offset 0x0653 ($201b), 0x0652 ($201a), 0x0ec6 ($288e), and 0x1bbf ($3587), plus all other bytes with repeated captures to account for live-state noise. This test remains pending.
 
 No new result on the firmware transfer checksum or physical bootstrap wiring. No firmware or raw diagnostic upload in this commit.
+
+### Additional header-validator cross-reference
+
+Region A file 0x0a59b (CPU $ab9b) checks the two leading header bytes, reserved bit 7 and buffered-mode field, followed by:
+```asm
+; file 0x0a5b9
+LDAB  0,X
+ANDB  #$0f
+CMPB  #$02
+BLS   accepted_speed
+CMPB  #$0f
+BNE   invalid
+accepted_speed:
+INX
+LDAA  0,X
+BEQ   accepted_descriptor_length
+CMPA  #$08
+BNE   invalid
+```
+Bytes at 0x0a5b9: e600c40fc1022304c10f261508a60027048108260b. This corroborates the host-side speed field and the block-descriptor-length zero path. The local validator explicitly permits 0x0f as an additional value, unlike the 1991 documented 0–2 range; the handler maps it to 1. It is not necessary to test that undocumented value, and this local branch alone does not prove end-to-end acceptance. The proposed hardware experiment uses only documented 1 and 2.
+
+The header validator calls from the surrounding MODE SELECT path are corroborated by a JSR $ab91 at file 0x0a565 (entry begins with the parameter-length handling). No hardware acceptance test has been run yet.
