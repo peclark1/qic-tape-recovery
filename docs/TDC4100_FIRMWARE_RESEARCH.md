@@ -294,3 +294,34 @@ Exact bytes at file 0x19b2b–0x19b5b:
 The three relative branch destinations are $a73a (BRCLR), $a742 (BHI), and $a792 (BEQ). The branch at $a753 goes to $a7ab when the post-call value at $38c3 exceeds 210. This corrects the earlier erroneous BRCLR target. The two unsigned $390c comparison sites still skip the increments at zero, but join subsequent code rather than immediately returning. No physical no-reread claim yet.
 
 Next: trace the direct setter's callers and $2845 producer; identify the operation behind $7017/$748a and $9c3b; verify the actual zero MODE SELECT rejection on empty hardware if not already logged; establish an independent recovery path and the firmware integrity algorithm before persistent changes. Both offline audit programs passed again on the actual 0801 capture and original diagnostic ZIP. Exact image SHA-256 unchanged. No firmware image, EEPROM or RAM bytes deposited publicly; no new firmware or RAM writes performed.
+
+## Follow-up: exact startup checksum solved; alternative retry setter dispatch
+
+The original image was reopened and all existing offline audits rerun successfully. The checksum and dispatch findings below were independently tested using the new [offline startup checksum audit](../scripts/audit_tdc4100_checksum.py). No firmware derivative was written and no hardware commands were issued.
+
+### Startup checksum (distinct from firmware-transfer CRC)
+
+Both copies of CPU $4b2f (file offsets 0x0452f and 0x13f2f) contain the same routine. It initializes D and Y to zero, clears direct register $08 bit 0x20, adds each unsigned byte in $1004..$1fff and $4000..$ffff, sets bit 0x20 and adds $1000..$1fff and $4000..$ffff in the other bank, then clears bit 0x20 again. ADDB and ADCA propagate carry through D, with INY on overflow; Y:D holds the 32-bit sum. It compares Y and D with the two big-endian words at $1000 and $1002, returns carry clear for a match, carry set otherwise. The wrapper at file 0x044db (CPU $4adb, other copy 0x13edb) preserves the original bank selection and calls this check at 0x044e6 or 0x044f0 depending on bit 0x20; it collects the checksum words for diagnostic reporting. This corroborates the role of $08 bit 0x20 as a bank selection in this routine; exact electrical wiring and physical-chip layout remain unverified.
+
+The following inclusive file ranges reconstruct the CPU windows:
+
+| Bank | CPU addresses | File offsets | Byte count | Partial sum |
+|---|---|---|---:|---|
+| A (bit clear) | $1004–$1fff | 0x00a04–0x019ff | 4092 | 0x00058a54 |
+| A | $4000–$ffff | 0x03a00–0x0f9ff | 49152 | 0x00484685 |
+| B (bit set) | $1000–$1fff | 0x10400–0x113ff | 4096 | 0x00057a04 |
+| B | $4000–$ffff | 0x13400–0x1f3ff | 49152 | 0x004b94ab |
+
+Total: 106492 unsigned bytes, sum **0x009edf88**. Stored big-endian value at file 0x00a00–0x00a03 is exactly **0x009edf88**. This also independently corroborates the lower-window mappings (+0x600 for A; −0xf400 for B) across the whole $1000–$1fff interval, and confirms that the initial $1000 word pair is checksum data, not executable code. The earlier lower $0800–$0fff anchors are outside this checksum coverage. The duplicated startup checksum verification is now reproducible on the exact image; it supersedes earlier statements that the power-up algorithm is unknown. The trailing SCSI transfer CRC at 0x20000–0x20003 remains unresolved. Neither a flash restoration method nor a usable modified image has been validated.
+
+The audit tests eight single-byte mutations in temporary in-memory copies (four included and four excluded positions) and confirms the expected linearity/exclusion of the derived formula. These are tests of the offline formula, not executions of the real drive or a full CPU emulator. Run from repository root: `python3 scripts/audit_tdc4100_checksum.py /path/to/tdc4100-0801.bin`. It refuses other image hashes and verifies exact opcode anchors.
+
+### Direct setter is part of a wider test dispatcher
+
+At file 0x00bb6 (CPU $11b6) the dispatcher loads X from $2845, reads byte 8, rejects values >=0x56, doubles the value and indexes a 16-bit pointer table at CPU $10f8 (file 0x00af8). The JSR 0,X at file 0x00bc6 invokes the selected routine. The exact table entries at 0x00b30 and 0x00b42 are $13ad and $14a3, corresponding to selector 0x1c and 0x25 respectively. These are internal dispatch selectors, NOT established SCSI opcodes or SEND DIAGNOSTIC page numbers.
+
+- Selector 0x1c leads to file 0x00dad (CPU $13ad). It saves $2019 and $2062, calls several setup routines, checks several bytes of the parameter structure, and conditionally changes multiple working fields including $201b and $2019. At file 0x00e51 it loads parameter byte 0x17 and calls the direct setter $823d. Immediately afterward it tests parameter byte 0x14, selects carry state, calls $821e, $7fa7 and $176f, and continues further operations and cleanup. The direct setter is not an isolated public configuration endpoint.
+- Selector 0x25 leads to file 0x00ea3 (CPU $14a3). At 0x00edf it loads 24 and calls $823d, then executes several additional calls. Other routines also call $14a3 directly (file 0x00a7b and 0x00ae3).
+- The baseline diagnostic RAM pointer $2845 holds $0e91, within EEPROM. This does not prove the parameter structure always resides in EEPROM; another routine sets $2845 to $4ad3 (file 0x00a68). Host reachability and parameter provenance remain unresolved. No diagnostic command based on these selectors should be sent. The 1991 reference manual section 10.2 documents destructive write/erase and EEPROM test operations, which makes indiscriminate testing inappropriate.
+
+This weakens the case for a safe direct-setter shortcut via the normal host interface. Further static work should establish the diagnostic caller and cleanup paths, but the primary zero-retry route remains the known MODE SELECT validator and verified recovery-path behavior. Continue resolving transfer CRC and independent restoration before flashing, and measure actual physical rereads on sacrificial write-protected media only after the safety gates. Speed work remains deferred. PDF screenshot retrieval failed again (cache miss); indexed manual text and original firmware evidence were used. No original firmware or diagnostic captures published.
