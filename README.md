@@ -6,6 +6,8 @@ A reproducible, evidence-preserving workflow for reading aging QIC magnetic tape
 
 **Second-drive comparison:** The guide now documents the Tandberg TDC 3660 / TDC 3600-family fixed-512-byte tests and includes [the corresponding firmware analysis](docs/TDC3660_ROM_ANALYSIS.md).
 
+**TDC 4100 firmware research:** [Read-only microcode acquisition and retry analysis](docs/TDC4100_FIRMWARE_RESEARCH.md) — verified SCSI firmware readback, diagnostic memory mapping, and candidate retry execution logic. Zero retries and slower physical tape speed are not yet validated.
+
 **Latest recovery milestone:** [November 24 recovery update](docs/RECOVERY_MILESTONES_2026-11-24.md) — successful OS/400 V1R1 installation in Solstice, 1989 SAVSYS reconstruction status, mechanical damage observations, and the remaining recovery queue.
 
 **Software dependencies:** [Third-party utilities and provenance](docs/SOFTWARE_DEPENDENCIES.md) — Hercules tapecopy, the 32 KiB modification, AWS/TAP conversion, Linux tools and validation environments.
