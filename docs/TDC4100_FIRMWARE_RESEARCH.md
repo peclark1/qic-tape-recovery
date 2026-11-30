@@ -82,7 +82,7 @@ The matching 64-byte tables at 0x0f9c0 and 0x1f3c0 now map exactly to CPU $ffc0â
 
 ### Mode page 01 validation located
 
-The page descriptor table at file 0x0afb6 (CPU $b1b6 in region A) begins with page code 01, length 0a, followed by pointers $2a55, $b54b, $2939, $0f67, $addd, $afc5, $0000 and $b15e. The current, saved and EEPROM page pointers $2a55, $2939, $0f67 agree with the diagnostic captures. The $addd and $afc5 pointers resolve to file 0x0a7dd and 0x0a9c5. The latter copies read and write retry limits to $2013 and $2014; the former validates the exact documented limits.
+The page descriptor table at file 0x0afb6 (CPU $b5b6 in region A) begins with page code 01, length 0a, followed by pointers $2a55, $b54b, $2939, $0f67, $addd, $afc5, $0000 and $b15e. The current, saved and EEPROM page pointers $2a55, $2939, $0f67 agree with the diagnostic captures. The $addd and $afc5 pointers resolve to file 0x0a7dd and 0x0a9c5. The latter copies read and write retry limits to $2013 and $2014; the former validates the exact documented limits.
 
 Local decode of the validator at $addd:
 
