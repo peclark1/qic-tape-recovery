@@ -203,3 +203,36 @@ Section 10.2.1 of the June 1991 reference manual describes a power-up additive 3
 The 1997 reference manual section 2.3 also distinguishes CRC/reread recovery on QIC-24/120/150 from frame ECC in higher-density formats. Keep ECC settings unchanged, but do not imply that QIC-120 has the higher-density frame ECC capability.
 
 Scanned PDF rendering of the 1997 SCSI specification failed; the manual text and independently checked firmware bytes underpin these findings. No public firmware binary has been deposited, no original diagnostic files were added, and no firmware write, bootstrap entry, or physical-speed test was performed.
+
+## Follow-up: speed selection and candidate transport profiles
+
+Both original offline audit scripts were rerun against the preserved image and baseline diagnostics; both passed. SHA-256 remains unchanged.
+
+The August 1991 SCSI-2 specification §§15.3.1 and 16.3.1 defines MODE SELECT header byte 2 low nibble: 0 leaves speed unchanged, 1 selects low, 2 selects high. MODE SENSE may report zero for default/low and 2 for high. For QIC-24/120/150 the documented speed is 96 IPS; QIC-1000 is 53/80 IPS. A successful MODE SELECT with an empty drive does not establish a speed change on QIC-120. The PDF screenshot retrieval failed; the indexed section text was accessible. The August 1997 reference manual §3.6.8 describes a brushless capstan motor and crystal-controlled digital reference feeding an analog servo; the tachometer provides 48 transitions/revolution.
+
+The following exact-image instruction sequences independently link the host selection to internal state:
+
+| File offset | CPU mapping | Evidence |
+|---|---|---|
+| 0x03a95 | A $4095 | Read EEPROM $0f5d, mask low nibble, map zero to 1, store $201b |
+| 0x13495 | B $4095 | Same startup logic |
+| 0x0a8f4 | A $aef4 | Load header byte 2 indexed by X; mask 0x0f; skip store if zero; map 0x0f to 1; store $201b |
+| 0x0b1f2 | A $b7f2 | Load $201b, map 1 to 0, clear low nibble of indexed byte 2 and merge selection |
+| 0x184b5 | B $90b5 | Load $201b into B; A=7 unless bit 1 is clear, then A=4; store $288e; compare $201a; if different store $201a and clear bit 0x10 of direct-page $7d |
+
+Exact bytes, in the order above:
+- ce0f5dbd4d4025fb840f4d26028601b7201b
+- ce0f5dbd09a925fb840f4d26028601b7201b
+- a602840f2709810f26028601b7201b
+- b6201b810126014f1d020faa02a702
+- f6201b8607c50226028604b7288eb1201a2706b7201a157d1039
+
+Baseline EEPROM offset 0x15d (CPU $0f5d) is 0x10; external RAM offsets 0x001b, 0x001a, 0x088e, 0x1587 contain 1, 4, 9, 0 respectively. Current/saved mode header bytes in RAM are both 0x10. Therefore $201b is strongly corroborated as the working speed request; the baseline's reported zero is not the internal value. The observed $288e=9 shows that it is not simply a permanent copy of $201a or a speed measured in IPS.
+
+The $90b5 routine maps selections 1 and 2 to candidate profile selectors 4 and 7, respectively; these values are **not** measured speeds. Other Region B code uses $288e in format-dependent profile selection (file 0x1511b, 0x1517e, 0x15211, 0x157b6) and compares it with $3587 at 0x167ab, updating $3587 at 0x167ca. These are useful targets for tracing motor timing, read-clock configuration and operation-dependent overrides. Their physical meanings and the caller conditions of $90b5 remain unresolved. In particular, $201a and $288e must not be changed directly.
+
+### Proposed next hardware experiment (empty drive, no firmware changes)
+
+The next experiment is the speed-request analogue of the retry differential test: capture baseline MODE SENSE, combined CPU memory, and EEPROM; issue a header-only MODE SELECT(6), PF=1, SP=0, buffered mode preserved, no block descriptor and no pages, requesting speed 2; capture again; select speed 1 and capture; verify original EEPROM and mode settings. Do not send speed zero to restore a previous speed. If baseline is default/low, explicit low selects internal 1; confirm actual MODE SENSE and CPU memory. Do not proceed if the baseline is unexpected or the drive has a cartridge or active job. Power-cycle if a temporary configuration cannot be restored, after checking saved settings. Header-only acceptance on this exact revision is not yet tested. No tape movement is requested and no inference about actual QIC-120 motion is warranted. Compare CPU dump offset 0x0653 ($201b), 0x0652 ($201a), 0x0ec6 ($288e), and 0x1bbf ($3587), plus all other bytes with repeated captures to account for live-state noise. This test remains pending.
+
+No new result on the firmware transfer checksum or physical bootstrap wiring. No firmware or raw diagnostic upload in this commit.
