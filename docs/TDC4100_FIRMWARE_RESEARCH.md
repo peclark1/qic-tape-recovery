@@ -12,7 +12,7 @@ Status: experimental, read-only firmware analysis; no firmware changes or RAM wr
 
 Board photographs identified an AMD Am28F010 flash (128 KiB) and a Motorola MC68HC11F1 CPU. No removal of the chip was necessary. With the drive idle and empty, READ BUFFER (0x3c) mode 3 buffer 6 returned descriptor 00 02 00 04. Mode 2 returned 131076 bytes twice, identically. The first descriptor attempt reported Unit Attention after power-on; repeating it succeeded.
 
-Full readback SHA-256: `10cf1a1d5dff53c74dfe91f17b88d26bcd27c1c78eb174ec207f331a9f41ed3a`. Last four bytes: 2f46b5fd. Treat as a firmware image with trailing checksum, not a validated restorable image. Keep original dumps and unit-specific data privately, immutable and independently backed up; do not commit them.
+Full readback SHA-256: `10cf1a1d5dff53c74dfe91f17b88d26bcd27c1c78eb174ec207f331a9f41ed3a`. Last four bytes: 2f46b5fd. Treat as a firmware image with trailing checksum, not a validated restorable image. Keep original dumps and unit-specific data immutable and independently backed up. The original firmware specimen is intended for a separate archival directory, subject to redistribution rights; never commit unit-specific EEPROM or RAM dumps. The original binary has not yet been deposited.
 
 Example read-only commands (verify device identity first; no tape, no active capture):
 
@@ -129,4 +129,40 @@ The 1991 reference manual lists 96 IPS for QIC-24/120/150, 120 IPS for QIC-525, 
 5. After these gates, consider a no-media, nonpersistent zero-limit experiment if a supported safe mechanism is established, followed by expendable write-protected test media. Verify actual motion and medium-error handling, not merely MODE SENSE acceptance. A zero limit must not alter normal reads, writes, error correction or positioning unexpectedly.
 6. Only then investigate experimental speed control and read-channel timing.
 
-No original firmware, EEPROM, RAM dumps, or tape contents are redistributed. No hardware test of zero retries or slower QIC-120 has yet occurred.
+The original firmware is a proposed separately attributed archival specimen; the repository does not claim a license to it. EEPROM, RAM dumps and tape contents remain excluded. No hardware test of zero retries or slower QIC-120 has yet occurred.
+
+## Follow-up: bounded validator execution and recovery-path caveats
+
+The [offline audit](../scripts/audit_tdc4100_0801.py) checks the exact 131076-byte specimen SHA-256, vector values, descriptor and comparison instruction anchors. It executes the original 30-byte validator through a deliberately bounded HC11 instruction interpreter. The hypothetical model leaves the first BEQ at file 0x0a7e2 untaken without altering the input bytes or writing an output image. All 65536 read/write byte combinations were checked in each model on the actual original specimen:
+
+- Original: 384 accepted (read 1..24, write 1..16).
+- Hypothetical: 400 accepted (read 0..24, write 1..16).
+- All 131072 evaluations matched the expected ranges. The only change is acceptance of zero read retries for valid write counts. This is not full CPU emulation, a firmware patch, or validation of recovery behavior.
+
+Run from the repository root: `python3 scripts/audit_tdc4100_0801.py /path/to/tdc4100-0801-pass1.bin`. It must refuse other revisions or modified images. The exact binary was rechecked against both original readbacks before this audit.
+
+### Retry execution is not equivalent to the validator
+
+Region B, CPU $a72b, calls $7017 before checking $f4 bit 0x20 at $a72e. If that bit is clear or the unsigned value at $38c3 exceeds $00d2, control skips the equality comparison at $a73d. Both skip paths go to $a742, not the exit at $a792. The later $38ca increment at $a755–$a75b is therefore not unconditionally prevented by a zero limit. The increment also depends on the result of a later calculation. This directly establishes a bypass of the comparison; it does not establish the conditions under which it executes on real read errors. The role of $7017 and the flags must be traced before changing the validator.
+
+The $390c comparisons at $b544 and $b83c both clear $72 bit 0x20 on reaching the limit. In the first path control rejoins at $b553, bounds Y against $01a4 and continues with a nontrivial command preparation sequence. In the second, it rejoins at $b84d and branches on another flag/quantity. Neither is an immediate return. Region A sets $72 bit 0x20 at file offsets 0x0686f and 0x075a6; these sites are potential producers of the flag. The flag is not yet named. A host-selected zero count may therefore still permit transport positioning or other recovery operations.
+
+### Future validation without conflating ECC and rereads
+
+The May 1997 specification sections 7.5, 14.3.4 and 15.3.3 describe recoverable error reporting and separate log counters. LOG SENSE page 03 parameter 0001 counts blocks requiring at least one reread, not every individual retry. Parameter 0004 counts ECC correction events. Keep ECC enabled; disabling it can force more rereads. PER reports recovered errors but changes command status and can complicate capture software. Do not enable it for production archival reads without adapting the reader.
+
+With no capture running, confirm device identity, then query supported log pages and page 03 (read-only, PPC=0, SP=0, current cumulative values):
+```sh
+sudo sg_inq /dev/sg1
+sudo sg_raw --readonly -r 255 /dev/sg1 4d 00 40 00 00 00 00 00 ff 00
+sudo sg_raw --readonly -r 255 /dev/sg1 4d 00 43 00 00 00 00 00 ff 00
+```
+These exact commands have not yet been exercised on revision 0801 in this experiment. Use before/after snapshots on expendable write-protected media, keeping ECC active and all other settings constant. Counter changes are useful corroboration, but zero delta cannot prove zero physical retries on failed blocks. Direct motion observations and capture error/status/residual comparisons remain necessary.
+
+### Additional checksum eliminations
+
+On the complete 128 KiB payload, additive sums of 16-bit words (big/little endian: 78fc9d1c/791e9ff7) and 32-bit words (83365678/0a67d209) do not match the trailing 2f46b5fd. These tests are negative evidence only; no firmware CRC or reinstall procedure is validated. The public manual's available text index did not expose section 32.7 during this follow-up; rendered pages could not be fetched. The previously noted candidate polynomial is not independently reconfirmed by that retrieval.
+
+### Preservation
+
+See [firmware specimen provenance](../firmware/tandberg/tdc4100/0801/README.md) and expected SHA256SUMS. The original capture is distinct from any future modified firmware. Neither the original nor any derivative is represented as open source or as a validated flash restoration image.
