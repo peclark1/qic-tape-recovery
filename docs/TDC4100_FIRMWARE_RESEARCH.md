@@ -406,7 +406,7 @@ At bank B $a792 (file 0x19b92), exact bytes `12 f4 20 07 b7 38 be 86 0b 20 0b bd
 
 ## Readback padding experiment — hardware confirmed
 
-The physical 0801 drive completed the volatile ID0 buffer probe. All 15 binary files match SHA256SUMS; all 16 command logs report SCSI GOOD. The baseline firmware is byte-identical to the archived 131076-byte specimen (SHA-256 10cf1a1d5dff53c74dfe91f17b88d26bcd27c1c78eb174ec207f331a9f41ed3a).
+The physical 0801 drive completed the volatile ID0 buffer probe. All 15 binary files match SHA256SUMS; all 15 command logs report SCSI GOOD. The baseline firmware is byte-identical to the archived 131076-byte specimen (SHA-256 10cf1a1d5dff53c74dfe91f17b88d26bcd27c1c78eb174ec207f331a9f41ed3a).
 
 | Offset | Before | Marker verified in ID0 | Subsequent ID6 and ID0 |
 |---|---|---|---|
