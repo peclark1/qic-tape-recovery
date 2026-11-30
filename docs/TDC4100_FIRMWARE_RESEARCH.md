@@ -403,3 +403,22 @@ Interpretation: a surviving padding marker with original trailer restored would 
 ### Recovery limit exit refinement
 
 At bank B $a792 (file 0x19b92), exact bytes `12 f4 20 07 b7 38 be 86 0b 20 0b bd b8 be ce b6 d6 ff 38 bc 86 0c 0d 20 01 0c 0a 39` show two paths from the retry-limit equality branch: if $f4 bit 0x20 is clear, store A to $38be and return A=0x0b; if set, call $b8be, store $b6d6 to $38bc and return A=0x0c. Both go through SEC at $a7a8, CLV and RTS. The alternate $a7ab exit clears carry. These are internal status codes; their host sense translation is still unresolved. This confirms the normal equality-limit path is a distinct exit with carry set, rather than only skipping an increment. It does not prove that earlier calls are motion-free, or establish the safety of forcing that exit in the special bypass path. No change to recovery logic or firmware was produced. Speed work remains deferred.
+
+## Readback padding experiment — hardware confirmed
+
+The physical 0801 drive completed the volatile ID0 buffer probe. All 15 binary files match SHA256SUMS; all 16 command logs report SCSI GOOD. The baseline firmware is byte-identical to the archived 131076-byte specimen (SHA-256 10cf1a1d5dff53c74dfe91f17b88d26bcd27c1c78eb174ec207f331a9f41ed3a).
+
+| Offset | Before | Marker verified in ID0 | Subsequent ID6 and ID0 |
+|---|---|---|---|
+| 0x1f400 | 16 bytes of 20 hex | a55a123456789abcdef0112233445566 | a55a123456789abcdef0112233445566 |
+| 0x20000 | 2f46b5fd | fedcba98 | 2f46b5fd |
+
+Full comparison: precisely offsets 0x1f400–0x1f40f differ; all other bytes are identical. Modified readback SHA-256 f6fef8e10cd6470994a92cbae9f925ed1f0760ed521ca0487bc91e5275d7c95f. Both original scratch slices were written back and verified via ID0. No flash, saved settings, or tape motion commands were sent. This confirms the tested 16 padding bytes are inherited from the volatile data buffer, and that the original trailer is restored independently rather than recalculated over the returned payload. The entire 3072-byte tail at 0x1f400–0x1ffff is suspected to be unpopulated by the construction routine; only the first 16 bytes have been experimentally tested. The original vendor distribution's actual padding remains unknown.
+
+The archived binary is a verified SCSI readback specimen, not a verified vendor download or direct physical flash image. Its whole-file digest remains a useful identifier for that particular capture, not a universal signature for all 0801 readbacks. For comparison only, the SHA-256 of the observed unchanged prefix [0,0x1f400) is a4c5741a381007c5146f4519c79e7c90471a0a9d4c5ca85726964f4e2aae4e8a; the prefix concatenated with the four-byte trailer hashes to ee906b0f412487377e0d7be03de819d0bc8b7d9cb711bc400a25c94d74fdfb15. These are comparison fingerprints, not validated normalization rules for other drives. Keep the original file immutable; do not silently normalize padding.
+
+### Expanded tail CRC search
+
+Using polynomial 0x140a0445, tested every uniform tail fill byte (0–255) over the complete 3072-byte candidate tail, with the second 45-byte header either unchanged, FF or zero. For each, tested both bit-shift directions, initial zero/all ones, optional four appended zero bytes, optional final complement, byte order reversal and full output bit reversal. 49,152 parameter combinations; no match to 2f46b5fd. This is negative evidence only, not exhaustive over possible original padding or conventions. No firmware derivative was written. Startup sum and exact validator candidate audits passed again using the original specimen. A literal byte scan for the polynomial in normal/reflected form and both byte orders found no hits; this does not rule out split constants, lookup tables, or hardware CRC generation.
+
+A preliminary public search for a vendor 0801/8.01 or 8.06 image found manual archives and references to the older TDKit/FlashIt utilities but no verified original firmware package. A genuine matching distribution file would be preferable to guessing unused bytes. Next static target: the WRITE BUFFER mode-4/5 validation and data-buffer/EDC controller path (no hardware save command). An independent restoration route and physical zero-reread behavior are still prerequisites to deployment. No additional hardware action is required from this result. Speed work remains deferred. Original firmware public deposition remains pending.
