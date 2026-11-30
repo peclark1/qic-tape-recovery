@@ -166,3 +166,40 @@ On the complete 128 KiB payload, additive sums of 16-bit words (big/little endia
 ### Preservation
 
 See [firmware specimen provenance](../firmware/tandberg/tdc4100/0801/README.md) and expected SHA256SUMS. The original capture is distinct from any future modified firmware. Neither the original nor any derivative is represented as open source or as a validated flash restoration image.
+
+## Follow-up: processor bootstrap, RAM-executed flash identification and lower code anchors
+
+The original two READ BUFFER captures were reopened and compared byte for byte with the separately extracted 131076-byte specimen. The existing exact-image validator audit was rerun successfully (384/400 accepted combinations). No drive I/O or firmware changes occurred.
+
+### Hardware recovery route
+
+The June 1991 TDC 4100 reference manual, figure 4.3 and section 4.2.4, labels the J3 service connector BOOT, BRDIN, BRDOUT, RCLK, RDTST, TEST and GND among other signals. The serial lines are used by the TDT 4120 BIRD test system. The manual does not establish that BOOT invokes the CPU bootstrap ROM or specify the connection/voltage levels here. Some TEST strap combinations execute write/erase operations; never experiment with a cartridge loaded.
+
+The [MC68HC11F1 technical data](https://www.nxp.com/docs/en/data-sheet/MC68HC11F1.pdf), sections 4.1 and 4.2, documents a 256-byte internal bootstrap ROM at $bf00–$bfff in special bootstrap mode (MODA=MODB=0 at reset) and serial loading of code into internal RAM. This is a plausible independent recovery path, conditional on board-level verification of BOOT, MODA/MODB, SCI RxD/TxD, GND and signal levels. No jumper settings or serial commands are proposed yet. First map continuity with power disconnected and confirm the actual connector orientation/board revision. Do not attach an RS-232 adapter to unverified logic-level signals. A minimal non-writing bootstrap test and independent flash readback should precede any erase or programming operation.
+
+### Runtime processor map corroboration
+
+Both reset paths call $417b, which begins at file 0x03b7b / 0x1357b with PSHA; LDAA #0; STAA $103d. INIT is at default $103d before remapping. The register snapshot has INIT=00 (offset 0x3d), CONFIG=0f (offset 0x3f). The HC11F1 data sheet specifies 1 KiB RAM and 96 registers, with registers taking priority when overlapped; this independently explains the exact 928-byte internal-RAM diagnostic length. Normal CPU registers are $0000–$005f and visible internal RAM $0060–$03ff. EEPROM base $0e00 is consistent with CONFIG and earlier cross-references. External RAM base $2000 is corroborated for normal execution. These are runtime addresses, not raw flash offsets.
+
+Lower code anchors (not complete contiguous mappings):
+- Region A $082c/$0833/$0854/$0857/$085a/$085d/$0868/$0873 are the eight big-endian pointers at file 0x00800; each resolves to plausible code at the identical file offset. $0a54 and $09e3 also resolve to plausible routines at identical offsets.
+- Region A $125f/$12e6/$132f resolve to file 0x00c5f/0x00ce6/0x00d2f, each beginning with JSR $4c1e, LDAA immediate (22/23/24), JSR $4bca; these destinations appear together in the pointer table near 0x00b3a. $1c8b and $1cc0 resolve at 0x0168b and 0x016c0, corroborating the +0x600 mapping in this portion.
+- Region B startup JSR $09a9 resolves at file 0x103a9 (offset −0xfa00), not at 0x109a9 or via the high-window mapping. $08cf similarly resolves at 0x102cf. The frequently called $1d22/$1d2a/$1d85/$1d99 resolve to plausible entries at 0x11122/0x1112a/0x11185/0x11199 (offset −0xf400). Exact region transitions and any overlay/RAM-loading relationship are not established. Do not assume a flat chip image or concatenate these spans into a programming image.
+
+### The 85-byte RAM routine
+
+At file 0x016c3 (CPU $1cc3), LDY #$0055; LDX #$1d2a is followed by a loop loading a byte at X, pushing it, decrementing X and Y, and branching back until Y is zero. TSX; CLI; JMP 0,X follows. This copies the inclusive file range 0x016d6–0x0172a (85 bytes) onto the internal stack and executes it. In the independent internal-RAM diagnostic, bytes 0x028e–0x02cc (CPU $02ee–$032c, 63 bytes) exactly match the initial 63 bytes of the copied code. One preceding matching byte explains the previously reported 64-byte span; the final 22 bytes differ in the captured live stack. This is direct evidence of RAM execution, not a claim that the complete routine is preserved live.
+
+The copied code sets mask 0x40 in RAM shadow $28b2, writes it to external latch $043b, then selects one of two paths based on direct register $08 bit 0x20. Both paths issue 0x90 at $8000, read $8000/$8001 and issue 0x00 at $8000; one toggles the direct register bit around the access. It clears mask 0x40 in $28b2 and writes the shadow back to $043b before returning to CPU $1d2b. The [AMD Am28F010 data sheet](https://www.eliptor.pl/pub/pdf/Amd/Am28F010.pdf), command definitions, identifies 0x90 as autoselect and 0x00 as read-array mode; manufacturer and device IDs are read from addresses 0/1 (AMD 01/a7). Together with the physical Am28F010 chip photograph, this strongly identifies the routine as a flash identification helper rather than an erase/program routine. The actual latch wiring and VPP control remain unverified. A separate sequence at file 0x10857 calls $2326 and issues the same flash commands, testing manufacturer 0x1c; the identity of that alternative chip and execution mapping are not inferred. Region B also contains routines modifying $28b2 masks 0x80 and 0x20 and writing to $043b (0x18fbc/0x18fcf and 0x1900d/0x19020 vicinity). The normal diagnostic shadow byte was 0. These are hardware-control candidates, not established ROM bank-select bits.
+
+### Recovery path refinement
+
+At region B CPU $7017 (file 0x16417), JSR $748a is followed by BRSET $7a,#$08,-4, CLV, RTS. Thus this routine invokes $748a and polls a flag until clear. At $748a, the routine calls $74f9 with A=5, manipulates flags, installs addresses in $357d/$357b and calls $7279/$7390 before returning. We have not yet identified the operation being scheduled. The call before the $38ca retry-limit comparison is not a no-op; whether it moves tape remains open. This keeps the earlier zero-limit bypass finding a genuine blocker.
+
+### Separate two firmware integrity checks
+
+Section 10.2.1 of the June 1991 reference manual describes a power-up additive 32-bit flash checksum; the same manual's WRITE BUFFER description (chapter 9) separately specifies a 131076-byte download including four CRC bytes. Do not equate the two checks. The 1997 reference manual section 6.5.1.5 gives the previously investigated polynomial 0x140a0445 for *recorded tape blocks*. It is not sufficient evidence that the microcode transport checksum uses it. Neither checksum routine/coverage nor a raw physical-chip layout has been validated. Prior CRC searches are useful negative evidence, not proof of the transfer algorithm.
+
+The 1997 reference manual section 2.3 also distinguishes CRC/reread recovery on QIC-24/120/150 from frame ECC in higher-density formats. Keep ECC settings unchanged, but do not imply that QIC-120 has the higher-density frame ECC capability.
+
+Scanned PDF rendering of the 1997 SCSI specification failed; the manual text and independently checked firmware bytes underpin these findings. No public firmware binary has been deposited, no original diagnostic files were added, and no firmware write, bootstrap entry, or physical-speed test was performed.
