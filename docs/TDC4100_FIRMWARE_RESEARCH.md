@@ -473,3 +473,39 @@ User-supplied `tdtoollinux86.tar.gz` (2,533,812 bytes, SHA-256 4ac789d07f95561f7
 JAR SHA-256 36db7206792c903b3316abe3a517e411fa2ccfe8dd69b047547855e955745585; native library SHA-256 40f9c2b721f343de8f3b4b4e7f88ee38f100ed85d43b136f492df2b8603ab81a. The library is a 32-bit i386 ELF JNI shared object, not stripped, importing ioctl. A 64-bit JVM cannot directly load it.
 
 Using javap -p -c on the Tandberg classes, TDTool.create_devObj explicitly rejects VXA and instantiates only TapeLTOIBM (IBM/ULTRIUM), TapeLTOHP (HP/ULTRIUM or TANDBERG/LTO), or TapeDAT (HP/C7438A or DAT). For the observed TANDBERG/TDC 4100 inquiry the method returns null. No SLR or QIC handler exists among the packaged device classes. DevGen.validate_fwfile checks existence/readability, not CRC. The three download_firmware implementations read the selected file using 32768-byte buffers and pass the bytes to scsi_writebuf without calculating a firmware CRC in those methods: HP LTO stages mode 4 followed by zero-length mode 5, IBM LTO sends the last chunk in mode 5 with accumulated offsets, and DAT uses mode 4/5 with offset zero. These are observations about later drives, not instructions for the 4100. No host CRC reference vector, original 0801 distribution image, or zero-retry workaround was found. Do not attempt to bypass device selection or apply these later-drive update routines to the 4100. The earlier TDkit, DOS FlashIt, and period SLR3/TDC 4100 firmware packages remain higher-priority archival leads.
+
+## Controller self-test CRC vectors — all four reproduced
+
+After the vendor-utility search yielded no suitable distribution image, investigation returned to the original firmware. All five existing offline audits passed again; original SHA-256 remains 10cf1a1d5dff53c74dfe91f17b88d26bcd27c1c78eb174ec207f331a9f41ed3a.
+
+The 1991 TDC 4100 Reference Manual §10.2.1 and 1997 SLR reference manual §§6.5.1.5, 6.5.2.5 and 10.2.1 describe the digital loopback drive-controller test and MSB-first tape CRC generation with an all-ones initial state. The 1997 manual gives polynomials 0x140a0445 (32-bit) and 0x1021 (16-bit). PDF page screenshot retrieval failed; indexed text was available.
+
+Bank B contains three identical 20-byte test tables at file 0x1c2bd, 0x1c35f and 0x1c471 (CPU $cebd, $cf5f, $d071). A 16-byte table at 0x1c3ea (CPU $cfea) contains the corresponding 16-bit patterns:
+
+```text
+32-bit:
+00 55 11 22 44 88 f0 5d 19 24
+00 aa 11 22 44 88 a1 81 02 4f
+16-bit:
+00 55 11 22 44 88 10 bc
+00 aa 11 22 44 88 0c 8b
+```
+
+Cross-reference anchors at file 0x1c2f5, 0x1c397, 0x1c4a9 load the respective 32-bit tables and call $d0fc; 0x1c41e loads the 16-bit table and calls $d1ff. Both routines load table byte 1, call the setup helper $d83f (with Y=4 or Y=2), issue command 0x1d to register $0411, then write table byte 0 to $0411 three times. After toggling a control bit and a delay, they write bytes 2 through 5 to $0411. Exact repeated write sequences begin at file 0x1c550 and 0x1c64f. The receive paths at $d1a0 and $d29f compare the returned byte stream against the test table, including the data/control bytes and CRC; the former compares eight bytes after a matching fill byte, the latter six. The complete DMA register semantics are still not decoded.
+
+Initially, the XOR of the two expected 32-bit CRCs (0x51dc1b6b) matched the XOR of normal-polynomial results for a 1024-byte repeated fill followed by four identical control bytes, but the absolute CRCs did not match. The analogous 16-bit XOR (0x1c37) matched 512-byte fills and four common bytes. Reversing the polynomial recurrence from the four expected CRC values implied starting states 0x9d3344ad and 0xcc9c respectively, which independently equal the all-ones state after 24 zero bits. This is corroborated by the three explicit zero-byte writes.
+
+The following model reproduces all four values exactly:
+
+- CRC input: three zero bytes, 512 or 1024 bytes of the selected fill (0x55 or 0xaa), then 11 22 44 88.
+- Direct MSB-first CRC (unreflected input/output), initial register all ones, no final XOR, no appended augmentation bytes.
+- 16-bit polynomial 0x1021: 55 -> 10bc, aa -> 0c8b.
+- 32-bit polynomial 0x140a0445: 55 -> f05d1924, aa -> a181024f.
+
+New [offline controller CRC audit](../scripts/audit_tdc4100_controller_crc.py) verifies the exact image hash, tables, call anchors and three-byte-write sequences, and reproduces all four vectors. Local execution and Python compilation passed. Run from repository root: `python3 scripts/audit_tdc4100_controller_crc.py /path/to/tdc4100-0801.bin`.
+
+### Transfer CRC is a separate validation gate
+
+The transfer verifier at bank B $163a also sends command 0x1d to $0411, but does not contain the same three explicit zero-byte writes. It has different hardware setup and DMA processing. The self-test results validate a controller loopback CRC model, not the transfer initialization/coverage convention. On the complete captured 128 KiB payload, that polynomial with all-ones initialization gives 0xdde97ecb without the prefix and 0x29453466 with three leading zero bytes; neither equals the retained trailer 0x2f46b5fd. An additional search of all 256 uniform final-3072-byte fills, three second-header alternatives (original, FF, zero), and 0..8 zero prefix bytes found no match for either the direct result or its complement. The previously measured volatile padding discrepancy remains relevant. Do not infer a valid transfer CRC from these test vectors alone. No flash or hardware commands issued; no firmware derivative generated.
+
+Next: compare register initialization and DMA framing at $163a versus $d0fc/$d1ff, identify the actual data-buffer stream fed into the controller, and establish independent hardware recovery before any save-mode firmware experiment. Zero physical rereads remains primary; physical-speed research stays deferred.
