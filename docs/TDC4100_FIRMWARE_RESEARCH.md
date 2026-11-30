@@ -422,3 +422,35 @@ The archived binary is a verified SCSI readback specimen, not a verified vendor 
 Using polynomial 0x140a0445, tested every uniform tail fill byte (0–255) over the complete 3072-byte candidate tail, with the second 45-byte header either unchanged, FF or zero. For each, tested both bit-shift directions, initial zero/all ones, optional four appended zero bytes, optional final complement, byte order reversal and full output bit reversal. 49,152 parameter combinations; no match to 2f46b5fd. This is negative evidence only, not exhaustive over possible original padding or conventions. No firmware derivative was written. Startup sum and exact validator candidate audits passed again using the original specimen. A literal byte scan for the polynomial in normal/reflected form and both byte orders found no hits; this does not rule out split constants, lookup tables, or hardware CRC generation.
 
 A preliminary public search for a vendor 0801/8.01 or 8.06 image found manual archives and references to the older TDKit/FlashIt utilities but no verified original firmware package. A genuine matching distribution file would be preferable to guessing unused bytes. Next static target: the WRITE BUFFER mode-4/5 validation and data-buffer/EDC controller path (no hardware save command). An independent restoration route and physical zero-reread behavior are still prerequisites to deployment. No additional hardware action is required from this result. Speed work remains deferred. Original firmware public deposition remains pending.
+
+## Follow-up: WRITE BUFFER save dispatch and hardware CRC verifier
+
+The preserved 0801 image was reopened. All four preceding offline audits (original validator, RAM/flash, startup checksum, exact candidate validator) passed again against the original image and diagnostics. The new [transfer-path audit](../scripts/audit_tdc4100_transfer_path.py) was run locally and passed against the same image. It checks instruction anchors and calculated relative branch targets; it does not emulate the controller or issue SCSI commands.
+
+### Save path versus staging
+
+Bank A WRITE BUFFER handler begins at CPU $c1dd (file 0x0bbdd); mode validator $c284 (0x0bc84) distinguishes 0, 2, 4, 5. At $c243 it reads the mode again, branches to $c250 for mode 0, to $c258 for mode 5, and otherwise branches to cleanup $c25f. The zero-length handling at $c1f1 also selects the save call only for mode 5. $c258 calls $c4d9. The observed mode 4 staging route bypasses the header/CRC verification in $c4d9; no successful mode 4 response can be interpreted as proving a firmware image's CRC is valid.
+
+### Correct cross-bank calls
+
+| CPU (bank A) | File offset | Bank B target | File offset |
+|---|---|---|---|
+| $531c | 0x04d1c | $156e (header validator) | 0x1096e |
+| $530d | 0x04d0d | $163a (hardware CRC verifier) | 0x10a3a |
+| $52d1 | 0x04cd1 | $f001 (subsequent update path) | 0x1e401 |
+
+The stubs are 15 bytes each and jump to the common cross-bank helper $4cf0. At $c4d9 the save handler calls $531c first; BVS at $c4e1 branches to $c527 on header failure. After additional state checks it calls $530d at $c4f6; BVS at $c4f9 branches to $c524 on CRC failure. On success, subsequent calls include $52d1 at $c51f and an infinite branch after it; do not exercise mode 5 as a CRC oracle. The separate caller at file 0x07b65 also calls header then CRC verifier with X=$0038 and leads to $52d1. Neither call site establishes a safe host-accessible CRC-only endpoint.
+
+The header verifier $156e calls a helper with B=0x24; then checks zero bytes at header offsets 4..7 and 0x10..0x17, compares offset 0x20 against bank B memory $4033 (both are 0x3d in the original specimen), and continues with additional header checks. This is not a complete decode of the header validation, and does not establish acceptance of the captured 4200 identification on a 4100 drive.
+
+### CRC calculation and comparison
+
+Bank B $163a saves processor state and controller register values ($0412, $0413, $041f, $041a), writes 0x58 to $0413, configures registers addressed via Y=$0410 and Y=$0417, sets $0420, sets B=0x80, writes 0x1d to $0411 and initiates a loop polling controller status, advancing X by two each iteration. The exact DMA address units and register semantics are not yet fully decoded. At $16bb it reserves a four-byte stack window; $16c2 tests $0414 mask 0x80 and the loop at $16c6 shifts the previous window left by one byte and appends another byte read from $0411. Thus the result is collected from a byte stream at $0411, not from four consecutive memory-mapped result registers.
+
+At $16da it loads the saved original X, adds 0x0200, transfers D to X and clears B; four calls to $195c read successive trailer bytes, with direct comparisons against result bytes 0..3 in the stack window. $195c writes X to $0428 and B to $042a, reads $0417, waits on $041e mask 1, reads $0417 again, increments B, and increments X on B overflow. This corroborates byte-addressing as X:B in this helper (for the standard save call starting X=0, trailer offset 0x20000). The CRC comparison uses the controller's output byte order unchanged.
+
+On mismatch, branches at $16e8/$16f0/$16f8 all reach $1702; the final equality branch at $1700 reaches $1717 on success. At $1702 the routine sets mask 2 in the saved CCR (V), places 0x7d in the saved A, and copies the four computed bytes into the saved Y:X values (high 16 in Y, low 16 in X). This establishes a potential internal diagnostic result, not a public SCSI result. The save handler branches to $c524 on V set, explicitly clears X and Y before the host error handler, and returns A=0x28 on that path. Thus the ordinary error response is not demonstrated to expose the computed CRC. No intentional failed-save experiment is proposed.
+
+These instructions strongly support hardware-assisted transfer CRC processing. The June 1991 [reference manual](https://www.bitsavers.org/pdf/tandbergData/TDC4100/6009-1_TDC-4100_Series_Reference_Manual_Jun1991.pdf) §2.4 identifies a custom buffer/DMA/ECC controller in the original drive; the 1997 [reference manual](https://manualzz.com/doc/7797170/430508_tdc_4000_series_reference_manual_aug97.pdf) §2.4 and §10.2 likewise describe the EDC controller and buffer tests. Exact ASIC register semantics for revision 0801, CRC seed, clock/bit order and final transformation remain unknown. The 1991 PDF screenshot failed to retrieve; indexed text and exact firmware bytes were available.
+
+Next priority: trace controller power-up tests and known data/check patterns to establish a reproducible hardware CRC reference without entering the save path. In parallel, map an independent processor bootstrap/recovery route and continue tracing physical rereads. The mode-4 staging path is not a CRC oracle and mode 5 is not safe to use as one. The original specimen remains unchanged, public binary deposition pending, and speed research deferred. No hardware operations or firmware derivative were produced in this follow-up.
