@@ -67,13 +67,54 @@ Offsets below are offsets in the flat captured image, not necessarily executable
 - 0x1ac3c: another comparison of $390c against $2013, followed by PULA and BCC. The fall-through stores D to $390d and increments $390c at 0x1ac45; the taken branch skips both and clears the same bit of $72.
 - Candidate counter $390c is cleared at 0x1962f, 0x19729 and 0x1ac8f.
 
-These are the only exact unprefixed extended CMPA $2013 byte-pattern hits in the 128 KiB image. An indexed or indirect reference could be missed. In the two unsigned comparisons, a counter equal to or greater than the limit takes BCC, so with limit zero even counter zero skips those increments. This is promising evidence against underflow at these specific sites, not proof that zero prevents all physical rereads. Earlier motion, alternate paths, $38ca equality and MODE SELECT validation remain unresolved. Do not patch on the basis of these findings alone.
+These are the only exact unprefixed extended CMPA $2013 byte-pattern hits in the 128 KiB image. An indexed or indirect reference could be missed. In the two unsigned comparisons, a counter equal to or greater than the limit takes BCC, so with limit zero even counter zero skips those increments. This is promising evidence against underflow at these specific sites, not proof that zero prevents all physical rereads. Earlier motion, alternate paths and $38ca equality remain unresolved; the MODE SELECT validator is now identified below. Do not patch on the basis of these findings alone.
 
 ## Firmware layout and integrity
 
-Both 64 KiB halves begin with the same revision header (0801, 4200). There are 4200 identification strings at 0x03a00 and 0x13400. A common firmware family is plausible; exact role of halves and address mapping are unknown. A 64-byte table matches at 0x0f9c0 and 0x1f3c0; do not assume it is an interrupt vector table. The end of the first 64 KiB is erased and the end of the second contains spaces; neither provides a conventional reset vector as captured. A flat 64 KiB CPU mapping is therefore not established.
+Both 64 KiB halves begin with the same revision header (0801, 4200). There are 4200 identification strings at 0x03a00 and 0x13400. A common firmware family is plausible. Subsequent examination established a strongly corroborated mapping for two 48 KiB executable regions (not yet the physical bank-switch mechanism):
 
-The previously identified candidate CRC polynomial is 0x140a0445 (normal representation). For the complete first 131072 bytes, unreflected CRC with initial zero produces d7b6c966, initial ffffffff produces dde97ecb; reflected variants produce 6345a011 and d6a85a41 respectively (no final XOR). Neither these nor their complements or byte reversals match the stored value. CRC implementation/coverage is open. This does not undermine the identical readbacks, but does prevent claiming a verified reinstallable image.
+| Region | File offsets, inclusive | CPU addresses |
+|---|---|---|
+| A | 0x03a00–0x0f9ff | 0x4000–0xffff (file offset + 0x0600) |
+| B | 0x13400–0x1f3ff | 0x4000–0xffff (file offset − 0x0f400) |
+
+The matching 64-byte tables at 0x0f9c0 and 0x1f3c0 now map exactly to CPU $ffc0–$ffff, consistent with the HC11 vector table. Both end with reset vector $40fd. It resolves to file 0x03afd and 0x134fd, both beginning with LDS #$0363 and the same three JSR addresses ($417b, $4cdc, $41cc). Multiple other vector destinations resolve to plausible interrupt handlers including RTI. The common mapping also resolves the page-01 handler pointers below and the branches into the second-region recovery table. This supersedes the earlier tentative vector interpretation. The remainder of the image, selection mechanism, execution relationship between regions, and physical flash address layout are still unknown. The final file bytes are padding, not CPU reset vectors.
+
+### Mode page 01 validation located
+
+The page descriptor table at file 0x0afb6 (CPU $b1b6 in region A) begins with page code 01, length 0a, followed by pointers $2a55, $b54b, $2939, $0f67, $addd, $afc5, $0000 and $b15e. The current, saved and EEPROM page pointers $2a55, $2939, $0f67 agree with the diagnostic captures. The $addd and $afc5 pointers resolve to file 0x0a7dd and 0x0a9c5. The latter copies read and write retry limits to $2013 and $2014; the former validates the exact documented limits.
+
+Local decode of the validator at $addd:
+
+- Advance X by 3; load the read count; branch to invalid if zero (file 0x0a7e2), or if unsigned greater than 24.
+- Advance X by 5 more (page byte 8); load the write count; reject zero (file 0x0a7ed), or unsigned greater than 16.
+- Invalid return at file 0x0a7f3 sets carry; valid return at 0x0a7f8 clears carry. Both clear V and return. No writes to working retry variables occur in this validator.
+
+This is corroborated by the page-01 pointer table, exact byte offsets and documented limits. It is now a concrete candidate for enabling zero read retries while retaining the upper limit and the separate write validation. Do not apply a patch until the full recovery behavior, integrity and restoration gates are met.
+
+### Mapped recovery comparisons
+
+Region B mapping gives CPU $a73d (file 0x19b3d, counter $38ca), $b544 (0x1a944, counter $390c) and $b83c (0x1ac3c, counter $390c). The equality branch at $a740 goes to $a792 when the limit is reached; the branch skips the subsequent increment of $38ca. Unlike the other two sites, it checks equality rather than >=; callers, counter initialization and whether a nonzero count can already exist must be resolved. The other branches go to $b550 and $b84a respectively, where they clear bit 0x20 at direct-page $72. This flag's meaning is not established; the snippets are not proof of zero physical rereads. A preceding JSR $7017 occurs before the $38ca comparison, so further control-flow work is required.
+
+### Firmware/RAM overlap evidence
+
+Using the separately captured baseline RAM buffers, a search for nontrivial 16-byte matches, extended in both directions, identified the following maximal matching spans:
+
+| RAM buffer | Relative offset | Firmware offset | Length |
+|---|---|---|---:|
+| Internal | 0x028d | 0x016d5 | 64 |
+| External | 0x171c | 0x16c7d | 94 |
+| External | 0x199f | 0x1d167 | 39 |
+
+The external addresses $371c and $399f are referenced by firmware instructions, supporting their runtime use. The internal matching span contains plausible HC11 instructions, including memory-mapped accesses to $8000 and $8001. It is evidence for a copied code/data span, not yet proof of an executable flash-programming routine or its internal RAM address. Investigate its origin and callers before generalizing.
+
+### Documented WRITE BUFFER limitations and restoration risk
+
+May 1997 specification sections 32.2, 32.4–32.8 restrict mode 2 WRITE BUFFER to ID 0 (tape data buffer). Diagnostic READ BUFFER IDs 1–5 do not have documented corresponding write operations. Mode 4 stages microcode only; mode 5 validates and saves to flash before it takes effect. It does not offer volatile execution. The manual warns that an interrupted or failed flash save can leave the drive inaccessible over SCSI. These details are documented for 8.06, not yet independently exercised on 0801. No diagnostic writes have been performed. A working drive and original readback alone are not an independent recovery plan.
+
+The later manual also requires the update header Product ID to match standard INQUIRY. Our original readback contains ASCII 4200, whereas the actual drive reports TDC 4100. The older firmware's handling of this discrepancy is unknown; do not assume an otherwise identical image will be accepted for restoration.
+
+The previously identified candidate CRC polynomial is 0x140a0445 (normal representation). For the complete first 131072 bytes, unreflected CRC with initial zero produces d7b6c966, initial ffffffff produces dde97ecb; reflected variants produce 6345a011 and d6a85a41 respectively (no final XOR). Neither these nor their complements or byte reversals match the stored value. Additional offline checks of augmented CRC (four appended zero bytes), swapped 16-bit byte order, reversed byte order, per-byte bit reversal, swapped 64 KiB halves, header-excluded data and each half separately also failed to match the stored checksum using the same polynomial, initial zero/all ones, both shift directions, and common output transforms. Standard CRC-32 of the full payload is b68fd6af; the byte sum is 00f12a13. No CRC variant is accepted based on this single specimen. CRC implementation/coverage remains open. This does not undermine the identical readbacks, but does prevent claiming a verified reinstallable image.
 
 ## Physical tape speed
 
@@ -81,9 +122,9 @@ The 1991 reference manual lists 96 IPS for QIC-24/120/150, 120 IPS for QIC-525, 
 
 ## Next work and guardrails
 
-1. Trace callers and control flow surrounding the three comparison sites, the counter reset sites and mode-page validation. Establish whether each recovery path performs motion before checking its limit.
-2. Verify exact ROM address/bank selection and inspect actual startup/reset mapping. Determine CRC routine and coverage rather than guessing a replacement checksum.
-3. Investigate documented WRITE BUFFER mode 2 restrictions in section 32.4 for this exact firmware family. READ BUFFER support does not imply arbitrary RAM-write support. No diagnostic writes, EEPROM writes or flash downloads are authorized by this research note.
+1. Trace callers and control flow surrounding the three mapped comparison sites, counter reset sites and page-01 validator. Establish whether each path performs motion before checking its limit. Trace $72 bit 0x20 and $38ca.
+2. The two executable windows are mapped; resolve lower sections, physical flash layout and selection mechanism. Determine CRC routine and coverage rather than guessing a replacement checksum.
+3. Documented direct RAM writes and temporary microcode execution are unavailable in the 8.06 specification; investigate independent bootstrap/recovery options instead. No diagnostic writes, EEPROM writes or flash downloads are authorized by this research note.
 4. Establish a recovery route independent of a functioning SCSI command dispatcher (hardware bootstrap or external flash programming), before any persistent change.
 5. After these gates, consider a no-media, nonpersistent zero-limit experiment if a supported safe mechanism is established, followed by expendable write-protected test media. Verify actual motion and medium-error handling, not merely MODE SENSE acceptance. A zero limit must not alter normal reads, writes, error correction or positioning unexpectedly.
 6. Only then investigate experimental speed control and read-channel timing.
