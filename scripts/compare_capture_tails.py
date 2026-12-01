@@ -35,11 +35,12 @@ def capture(path):
                 if entry["type"] == "VOL1":
                     volume = entry["text"]
                 elif entry["type"] == "HDR1":
-                    header = entry["text"]
-                    require(header not in files, "duplicate IBM label")
-                    files[header] = []
+                    header = (file // 3 + 1, entry["encoding"], entry["text"])
+                    require(not any(key[0] == header[0] for key in files),
+                            "multiple HDR1 labels in one file group")
+                    files[header] = (entry, [])
         elif file % 3 == 1 and header:
-            files[header].append((position, payload, bool(marker & ERR)))
+            files[header][1].append((position, payload, bool(marker & ERR)))
         elif file % 3 == 2:
             header = None
     require(volume is not None, "missing clean IBM VOL1")
@@ -91,16 +92,32 @@ def compare_runs(observed, reference, observed_gaps, reference_gaps, model):
     return stats
 
 
-def compare(primary, comparison, model):
+def independence(primary, comparison, proven_identical=False):
+    first = primary.get("journal_sha256")
+    second = comparison.get("journal_sha256")
+    require(not first or first != second, "same acquisition journal")
+    identical = primary["image_sha256"] == comparison["image_sha256"]
+    if identical:
+        require(proven_identical and first and second,
+                "identical tape images require distinct validated journals and separate acquisition provenance")
+        return "identical_image_with_distinct_journals_and_operator_attestation"
+    return "distinct_images_with_distinct_journals" if first and second else "distinct_images_only"
+
+
+def compare(primary, comparison, model, *, proven_identical=False):
     volume, files, gaps, info = capture(primary)
     other_volume, other_files, other_gaps, other_info = capture(comparison)
     require(volume == other_volume, "different IBM VOL1 labels")
-    result = {}
-    for key in files.keys() & other_files.keys():
-        rows = files[key]
+    evidence = independence(info, other_info, proven_identical)
+    result = []
+    for key in sorted(files.keys() & other_files.keys()):
+        header, rows = files[key]
         if rows:
-            result[key[4:21].strip()] = dict(compare_runs(rows, other_files[key], gaps, other_gaps, model))
-    return dict(primary=info, comparison=other_info, files=result)
+            _, reference = other_files[key]
+            stats = compare_runs(rows, reference, gaps, other_gaps, model)
+            result.append(dict(ordinal=key[0], header=header, stats=dict(stats)))
+    return dict(primary=info, comparison=other_info, acquisition_evidence=evidence,
+                volume_label=volume, files=result)
 
 
 def main():
@@ -109,9 +126,15 @@ def main():
     parser.add_argument("comparison", help="a separate acquisition of the same cartridge")
     parser.add_argument("--tail", type=int, default=512)
     parser.add_argument("--displacement", type=int, default=1024)
+    parser.add_argument("--attest-separate-acquisitions", action="store_true",
+                        help="allow identical images only with distinct validated journals and separate acquisition records")
     args = parser.parse_args()
-    print(json.dumps(compare(args.primary, args.comparison, TailModel(args.tail, args.displacement)),
-                     indent=2, sort_keys=True))
+    try:
+        result = compare(args.primary, args.comparison, TailModel(args.tail, args.displacement),
+                         proven_identical=args.attest_separate_acquisitions)
+    except ValueError as error:
+        parser.error(str(error))
+    print(json.dumps(result, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":
