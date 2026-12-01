@@ -70,6 +70,18 @@ class ToolkitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             t.reconstruct(a,b,self.d/"out",self.d/"m",False)
 
+    def test_copied_input_cannot_corroborate_source(self):
+        original = self.put("a.tap", tape(b"bad", True))
+        copy = self.put("clone.tap", original.read_bytes())
+        out, manifest = self.d / "out.tap", self.d / "manifest.json"
+        for other in (original, copy):
+            with self.assertRaisesRegex(ValueError, "identical TAP images"):
+                t.candidates(original, other, True)
+        with self.assertRaisesRegex(ValueError, "identical TAP images"):
+            t.reconstruct(original, copy, out, manifest, True)
+        self.assertFalse(out.exists())
+        self.assertFalse(manifest.exists())
+
     def test_unequal_length(self):
         a = self.put("a.tap", tape(b"bad", True))
         b = self.put("b.tap", tape(b"longer"))

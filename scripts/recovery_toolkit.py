@@ -180,6 +180,7 @@ def key(f):
 def candidates(a, b, same_tape=False):
     """Only propose same-size records in unique, identical two-sided anchor intervals.
     No ordinal matching across unanchored gaps; no automatic cross-tape repair."""
+    require(digest(a) != digest(b), "identical TAP images cannot corroborate each other")
     left, right = inventory(a), inventory(b)
     out = []
     for f in left:
