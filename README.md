@@ -2,13 +2,23 @@
 
 A reproducible, evidence-preserving workflow for reading aging QIC magnetic tapes and reconstructing their logical contents, developed during recovery of early IBM AS/400 SAVSYS and licensed-program cartridges.
 
-**Start here:** [Technical recovery process](docs/RECOVERY_PROCESS.md) — hardware, SCSI drive configuration, raw record capture, error behavior, capture journals, intra-tape and cross-tape reconstruction, validation, and case studies.
+## Recovery status · December 1, 2026
 
-**Second-drive comparison:** The guide now documents the Tandberg TDC 3660 / TDC 3600-family fixed-512-byte tests and includes [the corresponding firmware analysis](docs/TDC3660_ROM_ANALYSIS.md).
+**OS/400 V1R1M0 was recovered and installed in Solstice.** Recovery of the V1R1M2 distribution continues. Successful physical reads support **99.607%** of G1749's stored payload. Rereads recovered **12 of 22** previously malformed compressed records directly from the original media. Don's experimental M2 image transferred all **1,710 QSYS data records** in the previously reported physical B10 run. The current stop is **QINSTALL 0619 / MCH1210**. A fully functional V1R1M2 installation remains outstanding. [V1R1M0 and the 1989 SAVSYS case](docs/RECOVERY_MILESTONES_2026-11-24.md) · [V1R1M2 research case study (project access)](https://github.com/peclark1/tape-recovery/blob/research/g1749-scb/reviews/G1749-V1/2026-12-01-contributed-sector-audit.md)
 
-**Latest recovery milestone:** [November 24 recovery update](docs/RECOVERY_MILESTONES_2026-11-24.md) — successful OS/400 V1R1 installation in Solstice, 1989 SAVSYS reconstruction status, mechanical damage observations, and the remaining recovery queue.
+**Don's contributed research** helped establish the Tandberg TDC 4100 failure pattern. Our independent audit confirmed damage in **215** G1749 fragments. All observed corruption in those fragments fell in the final **512 bytes**, and **192 of 215** exhibited the confirmed **+1,024-byte displacement**. All **12,921** independently compared good-status reads agreed. The audit also found the pattern in verified comparisons from 1988 SAVSYS and G1750. Clean repetitive data can match at the same displacement, so a match alone is insufficient evidence of corruption. [Contributed recovery methodology](https://github.com/peclark1/qic-tape-recovery/blob/feature/ibm-scb/docs/CONTRIBUTED_RECOVERY_METHODOLOGY.md)
 
-**Software dependencies:** [Third-party utilities and provenance](docs/SOFTWARE_DEPENDENCIES.md) — Hercules tapecopy, the 32 KiB modification, AWS/TAP conversion, Linux tools and validation environments.
+The project uses direct SCSI to preserve partial data, framing, sense and read provenance. Research combines multiple passes, accounts for suspected damage at sector level, checks donor pages in context, validates and reconstructs SCB-compressed records, and maps tape data to installed disk pages. Physical-read coverage measures observed original bytes. Modeled damage estimates affected ranges. Experimental reconstruction records proposed replacements. Installation tests measure behavior on a specific machine and starting state.
+
+## Start here
+
+| Topic | Where to look |
+| --- | --- |
+| Acquisition and preservation | [Technical recovery process](docs/RECOVERY_PROCESS.md) · [Direct SCSI acquisition](scripts/tape2tap-sg.py) |
+| Reusable tooling and tests on main | [Offline recovery toolkit](docs/RECOVERY_TOOLKIT.md) · [Synthetic regression tests](tests) |
+| Multiple passes, SCB and donor evidence | [Research branch and toolkit](https://github.com/peclark1/qic-tape-recovery/tree/feature/ibm-scb) · [SCB validation](https://github.com/peclark1/qic-tape-recovery/blob/feature/ibm-scb/docs/IBM_SCB.md) |
+| Hardware and software research | [Tandberg TDC 3660 firmware and fixed-512-byte tests](docs/TDC3660_ROM_ANALYSIS.md) · [Software dependencies and provenance](docs/SOFTWARE_DEPENDENCIES.md) |
+| Remaining recovery priorities | [V1R1M2 case and B10 priorities (project access)](https://github.com/peclark1/tape-recovery/blob/research/g1749-scb/reviews/G1749-V1/2026-12-01-contributed-sector-audit.md#remaining-research-questions) |
 
 ## Why conventional tape dumping was insufficient
 
@@ -73,4 +83,4 @@ This repository documents experiments as well as successful recovery methods. Re
 
 The project does not yet declare a software license; discuss intended licensing before importing or redistributing third-party code.
 
-_Last documentation update: November 24, 2026._
+_Last documentation update: December 1, 2026._
