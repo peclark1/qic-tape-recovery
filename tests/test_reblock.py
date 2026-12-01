@@ -67,6 +67,21 @@ class FragmentTests(unittest.TestCase):
         r.reblock(src,out,manifest,allow_variable=True)
         self.assertEqual(src.read_bytes(),out.read_bytes())
 
+    def test_repeated_file_names_keep_separate_label_identity(self):
+        def numbered(kind, sequence):
+            data = label(kind, 1)
+            return data[:31] + sequence.encode("cp037") + data[35:]
+
+        def body(sequence, byte):
+            return (frame(numbered("HDR1", sequence)) + mark()
+                    + frame(byte*512, True) + frame(b"b"*24064)
+                    + mark() + frame(numbered("EOF1", sequence)) + mark())
+
+        src = self.put("repeated.tap", body("0001", b"a") + body("0002", b"z") + mark(t.END))
+        report = r.reblock(src, self.d/"out", self.d/"manifest")
+        self.assertEqual([(f["file"], f["ordinal"], f["file_sequence"]) for f in report["files"]],
+                         [("SYNTHETIC", 1, "0001"), ("SYNTHETIC", 2, "0002")])
+
     def test_incomplete_input_rejected(self):
         src = self.put("in.tap", image([(b"a"*512,True)],1)[:-4])
         with self.assertRaises(ValueError):

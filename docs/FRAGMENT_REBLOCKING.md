@@ -13,7 +13,7 @@ The default looks for a run of adjacent error-flagged, 512-byte-aligned partial 
 
 A full-sized good record after a suspect prefix is not automatically appended: prior captures demonstrated 512-byte overlaps. The tool does not delete overlapping data, fill gaps, repair byte values, merge across tape marks, or remove error flags. It recognizes the observed IBM header/data/trailer layout, not arbitrary labelled tapes. It is intentionally not a generalized solver or a journal decoder. Nonaligned suspect reads and full-size suspect blocks are left intact.
 
-Output paths must be new. The derivative and separate boundary manifest include source and output SHA-256, zero-based source record indexes (including labels/marks, excluding EOD), source/output frame offsets, constituent lengths, marker words and payload hashes, classification and before/after counts. A second parse checks file payload hashes, counts, all labels, filemarks and EOD. The source is not modified. This boundary manifest is distinct from the existing donor-substitution schema.
+Output paths must be new. The derivative and separate boundary manifest include source and output SHA-256, zero-based source record indexes (including labels/marks, excluding EOD), source/output frame offsets, constituent lengths, marker words and payload hashes, classification, file ordinal, IBM file-set and volume/file sequence fields, and before/after counts. A second parse checks file payload hashes, counts, all labels, filemarks and EOD. The source is not modified. This boundary manifest is distinct from the existing donor-substitution schema.
 
 ## Case-study evidence (November 2026)
 

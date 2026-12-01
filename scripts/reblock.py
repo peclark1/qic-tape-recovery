@@ -9,7 +9,7 @@ from recovery_toolkit import END, ERR, frames, label, require, sha, digest
 
 LIMIT = 32760
 
-def sections(rows):
+def sections(rows, *, include_identity=False):
     """Recognize the observed three-mark IBM label/data/trailer layout."""
     require(rows and rows[-1][1] == END, "explicit EOD required")
     groups, group = [], []
@@ -51,7 +51,12 @@ def sections(rows):
         count = trailer["block_count"]
         require(count is not None and 0 <= count <= len(body),
                 "invalid declared count or missing blocks")
-        out.append((header["identifier"], body, count))
+        identity = {
+            "file": header["identifier"],
+            "ordinal": k // 3 + 1,
+            **{field: header[field] for field in ("file_set", "volume_sequence", "file_sequence")},
+        }
+        out.append((identity if include_identity else identity["file"], body, count))
     return out
 
 def payload_digest(rows, indices):
@@ -64,7 +69,8 @@ def plan(rows, block_size=24576, quantum=512, allow_variable=False):
     require(0 < quantum < block_size <= LIMIT and block_size % quantum == 0,
             "invalid block size/fragment quantum")
     report = []
-    for name, body, declared in sections(rows):
+    for identity, body, declared in sections(rows, include_identity=True):
+        name = identity["file"]
         excess = len(body) - declared
         groups = []
         i = 0
@@ -101,7 +107,7 @@ def plan(rows, block_size=24576, quantum=512, allow_variable=False):
         require(reduction <= excess, f"{name}: candidates exceed declared excess")
         if allow_variable:
             require(reduction == excess, f"{name}: variable plan does not reconcile count")
-        report.append({"file": name, "declared": declared, "observed": len(body),
+        report.append({**identity, "declared": declared, "observed": len(body),
                        "projected": len(body)-reduction, "remaining_excess": excess-reduction,
                        "payload_sha256": payload_digest(rows, body), "groups": groups})
     return report
@@ -147,7 +153,8 @@ def reblock(source, output, manifest, block_size=24576, quantum=512, allow_varia
                 if marker not in (0, END):
                     out.write(data + b"\0"*(len(data)%2) + word)
         rebuilt = list(frames(paths[1]))
-        original_sections, new_sections = sections(rows), sections(rebuilt)
+        original_sections = sections(rows, include_identity=True)
+        new_sections = sections(rebuilt, include_identity=True)
         require(len(original_sections) == len(new_sections) == len(report), "file count changed")
         for (name, old, count), (newname, new, newcount), f in zip(original_sections, new_sections, report):
             require(name == newname and count == newcount and len(new) == f["projected"]
