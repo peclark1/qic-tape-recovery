@@ -8,6 +8,8 @@ A reproducible, evidence-preserving workflow for reading aging QIC magnetic tape
 
 **Latest recovery milestone:** [November 24 recovery update](docs/RECOVERY_MILESTONES_2026-11-24.md) — successful OS/400 V1R1 installation in Solstice, 1989 SAVSYS reconstruction status, mechanical damage observations, and the remaining recovery queue.
 
+**December 1 sector study.** Don’s research and our [independent G1749 audit](docs/CONTRIBUTED_RECOVERY_METHODOLOGY.md) describe the flagged-fragment tail and +1,024-byte displacement patterns. The audit found 215 changed flagged fragments, all confined to the final 512 bytes, and 192 independently corroborated displacement matches. Original physical-read coverage and estimated damaged-sector counts are reported separately.
+
 **Software dependencies:** [Third-party utilities and provenance](docs/SOFTWARE_DEPENDENCIES.md) — Hercules tapecopy, the 32 KiB modification, AWS/TAP conversion, Linux tools and validation environments.
 
 ## Why conventional tape dumping was insufficient

@@ -7,6 +7,8 @@
 
 > **Scope and honesty:** This guide records the actual TDC 4100 experiments and the recovery work through November 22. It is not a specification for every QIC drive or every AS/400 tape. Figures are identified as *observed*, *derived*, or *still unresolved*. The original archives and detailed journals are retained separately; their data is not distributed by this public repository.
 
+The [December 1 sector study](CONTRIBUTED_RECOVERY_METHODOLOGY.md) extends the offline workflow with journal-aligned drive characterization, damage and physical-coverage accounting, and two-sided donor searches.
+
 ## 1. Preservation goals
 
 A tape archive has several different layers, which must not be confused:
