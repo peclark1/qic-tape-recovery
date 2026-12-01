@@ -19,7 +19,7 @@ The project uses direct SCSI to preserve partial data, framing, sense and read p
 | Topic | Where to look |
 | --- | --- |
 | Acquisition and preservation | [Technical recovery process](docs/RECOVERY_PROCESS.md) · [Direct SCSI acquisition](scripts/tape2tap-sg.py) |
-| Reusable tooling and tests on main | [Offline recovery toolkit](docs/RECOVERY_TOOLKIT.md) · [Synthetic regression tests](tests) |
+| Reusable tooling and tests on main | [Offline recovery toolkit](docs/RECOVERY_TOOLKIT.md) · [IBM fragment-boundary recovery](docs/FRAGMENT_REBLOCKING.md) · [Synthetic regression tests](tests) |
 | Multiple passes, SCB and donor evidence | [Research branch and toolkit](https://github.com/peclark1/qic-tape-recovery/tree/feature/ibm-scb) · [SCB validation](https://github.com/peclark1/qic-tape-recovery/blob/feature/ibm-scb/docs/IBM_SCB.md) |
 | Hardware and software research | [Tandberg TDC 3660 firmware and fixed-512-byte tests](docs/TDC3660_ROM_ANALYSIS.md) · [Software dependencies and provenance](docs/SOFTWARE_DEPENDENCIES.md) |
 | Remaining recovery priorities | [V1R1M2 case and B10 priorities (project access)](https://github.com/peclark1/tape-recovery/blob/research/g1749-scb/reviews/G1749-V1/2026-12-01-contributed-sector-audit.md#remaining-research-questions) |
