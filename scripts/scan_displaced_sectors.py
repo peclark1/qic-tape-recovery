@@ -26,7 +26,7 @@ def scan(path, *, width=512, displacement=1024, min_distinct=9):
     reports = [dict(identity=key(f), declared_count_matches=f["count_matches"],
                     label_identity_matches=f["identity_matches"], hits=[],
                     sectors_tested=0, low_diversity_skipped=0,
-                    cross_record_sectors_skipped=0) for f in files]
+                    cross_record_sectors_skipped=0, complete_sectors=0, stored_bytes=0) for f in files]
     pending = deque()
     active = None
     file_offset = 0
@@ -41,9 +41,8 @@ def scan(path, *, width=512, displacement=1024, min_distinct=9):
         # Logical sector alignment is relative to file start. A sector split
         # across records is deliberately excluded rather than mislabelled.
         start = (-file_offset) % width
-        if start and start < len(payload):
-            reports[i]["cross_record_sectors_skipped"] += 1
         for local in range(start, len(payload) - width + 1, width):
+            reports[i]["complete_sectors"] += 1
             data = payload[local:local + width]
             logical = file_offset + local
             coordinate = dict(block=block, stored_offset=local,
@@ -68,7 +67,10 @@ def scan(path, *, width=512, displacement=1024, min_distinct=9):
             while len(pending) > lag + 1:
                 pending.popleft()
         file_offset += len(payload)
+        reports[i]["stored_bytes"] = file_offset
     for report in reports:
+        report["cross_record_sectors_skipped"] = (report["stored_bytes"] // width
+                                                   - report["complete_sectors"])
         # Consecutive signature hits at the same displacement are clues to
         # genuine periodic data, not automatic exoneration.
         runs = []
