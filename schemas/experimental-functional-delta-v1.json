@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Experimental functional tape delta v1",
+  "description": "An experimental delta, not a physical recovery claim. Completeness of historical data is not implied.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "kind",
+    "base_sha256",
+    "output_sha256",
+    "changes",
+    "limitations"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "kind": {
+      "const": "experimental-functional-delta"
+    },
+    "base_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "output_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "limitations": {
+      "type": "string",
+      "minLength": 1
+    },
+    "changes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "block",
+          "sector",
+          "tap_payload_offset",
+          "length",
+          "changed_bytes",
+          "before_sha256",
+          "after_sha256",
+          "classification",
+          "method"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "block": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sector": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tap_payload_offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "changed_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "before_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "after_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "classification": {
+            "enum": [
+              "cross-release-donor",
+              "relocated-cross-release",
+              "synthesized",
+              "unverified-candidate"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "minLength": 1
+          },
+          "donor_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    }
+  }
+}
