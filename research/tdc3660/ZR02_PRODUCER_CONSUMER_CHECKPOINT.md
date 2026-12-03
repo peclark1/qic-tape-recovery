@@ -1,0 +1,34 @@
+# ZR02 producer/consumer and forward resynchronization checkpoint
+
+2026-12-03. Governed by CONTINUOUS_ACQUISITION_CHARTER.md. No hardware commands, EPROM swap, writes or new ZR01 pass requested. Stock ROM verified against SHA-256 94db7bead17538a87b6f1b300b3111cb6ff0ec280cd4ad0de8a1453582b44fae.
+
+## Producer and consumer must be changed together
+
+At 5836–586D, after 8B18 counts consumed entries, 020C=FF and matching 020A cause 5867 JSR 5685 then A=22/V=1. 5685 maps 0208=1 to 5 (also 3 to 8). On the next normal READ, 603E calls 5E78. Its 5E90 state-5 branch reaches 5EC1, which calls 8CEE, 8DEA and 620B. 8CEE clears both descriptor and internal-command rings and resets A2/A4/BA/B8/AE and AC/AA/B2/B0. It does not preserve pending read-ahead. 5EC A sets 020B=FF; 5ED1 sets 0208=1. (Address 5ECA, no space.) This means merely keeping the read producer running while returning stock error state will lose queued evidence.
+
+Further, 5D7D's 06 error classification sets 020B and 020C to FF; 61C5 and 61DD can then enqueue internal 02/04 at 61CA or 61E7 when no descriptor is available. BAAC checks the internal-command ring via 8EAD at BABD; a queued command makes it exit through BB6B with A=83. Therefore do not enqueue a new READ acquisition while the current producer is active. On true buffer backpressure, restart must still work after the host drains descriptors. 72F6/603E/6149 allow waiting with C=1 and V=0, while 61DD waits for descriptor. Avoid modifying global 5685 or 8CEE. Candidate hooks: 5867, 61CA and 61E7 scoped to the continuous read session, with explicit producer-active/stop reason and an atomic check. Need prove producer active indicator and all other command transitions before patching. 51 control register and 89 handler pointer are clues, not yet a sufficient proven live-state indicator.
+
+Important qualification of earlier notes: 6149 tests descriptor bit 0 and may route entries away from 5D7D; the producer sets bit 0. We have not proved how hardware/descriptor ownership changes this bit between posting and consumption. 8B18 and 8BEB update consumer pointers and clear descriptors; 8EE8 writes current slot *before* testing space for the next slot. Preserve current-slot ownership, not merely post-call V.
+
+## Native forward rewrite behavior must remain
+
+Manufacturer reference manual sections 6.7.4–5, 6.8, 7.2.4, 7.3.6–7 and 9.3.8: long QIC address is track byte, control nibble + high four bits of the 20-bit block number, then lower two bytes. CRC covers data and address; a failed CRC does not authenticate the number. QIC-11 has short address. Rewriting can put N bad, N+1, N rewritten, N+1 rewritten, N+2 on the tape in this order. Thus immediate exhaustion on the first bad physical instance, or first higher address, would defeat legitimate forward recovery. The manual specifies up to 24 mechanical retries only after forward search fails. The ROM's 25 comparison is an internal threshold, not independently 25 mechanical retries. Manufacturer explicitly says a new READ following error begins with the next block; host continuation alone is stock behavior. Source: https://bitsavers.org/pdf/tandbergData/TDC_3620_3640_3660_Reference_Manual.pdf (indexed text available, screenshot retrieval failed).
+
+BD50–BD5A reads EB/E9/E7, BD83–BD88 reads E8 and builds X=E7:E8. Consistent with EB track, E9 control/high number, E7:E8 low number, CC expected/last low word and CE previous control/high number. This corrects prior tentative description of E9/CE low nibble as track-related: likely high number, not track; register mapping is inferred from documented format and instructions. BE82 checks X=CC, CC+1, CC+2, CC-1 before higher nibble comparison. CC+1 -> BEF3; CC+2 -> BEB6 -> discard (not necessarily lost; may have rewritten copy later); distant forward number -> BED7 recovery decision. BEF3 uses B:04 and control nibble to classify special cases. BDA7/BDFD handles B:08 error/recognition branch, discards with X=0 via 8EE8 while looking forward, with D5 threshold 32 leading to E4. Must preserve forward rewrite search, not immediately promote a bad header or advance expected address. No confirmed hardware mapping of 53:08, 53:04 or CRC status at this point.
+
+## Timing and transport
+
+555A indirect interrupt handler calls address in RAM 86; 5585 conditionally calls handler in 89. BBBC sets 89=BD34, 86=C027 and acquisition bits. C027 reads 82 into DA; derives E0/E1 event from E4 and format-dependent thresholds, stores at C07A, sets D7 deadline and clears 22:01. BAAC separately tests E0 deadline in transport state 82=3; event E4 -> BB72/BCA7; other timing statuses go through BC33 and conditional rearm at BAFE. Preserve actual boundary/transport detection; do not globally suppress timer or refresh deadline on arbitrary noise. Need identify missing-header path, and split timeout into legitimate boundary versus recoverable loss of block sync.
+
+## Executable design contract
+
+Offline Python model zr02_policy_model.py delivered with this checkpoint. Verified 20 exact byte anchors against stock SHA; nine unit tests passed. It models the BE82 near-neighbor branch separately from the proposed abstract forward policy. Tests include normal rewrite sequence, invalid CRC address not advancing sequence, explicit confirmed gap with no fabricated payload, no skipping known successor, queue full, filemark and EOD, 50 consecutive failed observations with no error-count stop, insufficient queue space. This is a design contract, not HC11 execution or hardware simulation. It intentionally requires a separate confirmed-gap event and does not pretend the actual criteria have been implemented. Abstract pending/suspect storage is not mapped to physical RAM, and all-pending-full is an unresolved backpressure case (one must reserve/control separate metadata capacity or find another bounded representation).
+
+## Implementation gate
+
+* Determine how actual hardware marks current slot owned/complete and whether it can hold both suspect and successor, or provide a gap-only descriptor/event separate from payload. Never fabricate 512-byte blocks for missing media. Preserve filemark/control/track semantics.
+* Implement bounded forward confirmation for long block numbers, including low-word rollover, rewrites and unreadable addresses. Short-address support must be separately scoped. Explicitly distinguish uncertain gap from confirmed missing interval.
+* Implement consumer error-state change and restart arbitration together, preserving real stop/flush operations for non-READ commands.
+* Map timer/resynchronization path and normal track transition before generating consolidated ZR02. A minimal candidate that bypasses only one call will not meet charter acceptance.
+
+No burnable ROM generated in this checkpoint. ZR01 remains installed. Existing host v0.1.5 already removes medium-error count ceilings. Main unchanged. No new physical tests proposed.
