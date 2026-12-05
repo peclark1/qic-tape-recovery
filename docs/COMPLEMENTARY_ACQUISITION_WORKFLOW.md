@@ -1,0 +1,33 @@
+# Complementary variable-record and uninterrupted fixed-block acquisition
+
+Status: proposed workflow, 2026-12-05. Based on G0235 recovery research, not a qualification result for the incoming SLR5. Preserve the stock SLR5 and frozen TDC3660 G11 as distinct drive profiles.
+
+## Why retain a conventional read?
+
+A conventional drive in variable-record mode provides returned logical record lengths, filemarks and short-record boundaries, which fixed-512-byte recovery must reconstruct. Use direct SG_IO rather than ordinary stream copying: preserve actual returned bytes, residual, SCSI status/sense, suspect sidecars and every event. GOOD status alone does not establish that a read after an error is a complete original record. A stock drive may internally reread, advance after failure, return displaced bytes, or stop before the final label. Direct SG_IO does not eliminate firmware-controlled motion.
+
+G0235 is the motivating case. The historical variable-length pass stopped in the final file, but supplied record boundaries and payloads missing from all four full G11 acquisitions. G11 reached the EOV labels in all four full passes, but fixed-block data included nonzero residual tails beyond original variable lengths. Consensus alone missed directory-constrained LIC pages. Neither acquisition method is a substitute for the other. These are documented case findings, not universal drive behavior. The research records are in the separate private tape-recovery repository; no IBM payloads or private upstream research are published here.
+
+## Decision procedure
+
+1. Inspect tape pack, shell, belt and head path; document interventions, identify media format, physically write-protect. Never automatically retension. Stop on shedding, abnormal transport, slippage or other distress. Do not re-run mechanically exhausted media.
+2. For mechanically sound, compatible media, start with a qualified stock variable-record reader (SLR5 intended, arrival/qualification pending). Set only verified legal, volatile retry controls; record before/after settings and actual behavior. Minimum legal retries for fragile/damaged media after qualification; healthy media may use documented normal settings where appropriate. Do not disable ECC. Do not use the TDC4100-specific retry option on SLR5. Do not assume zero retries, 32 KiB acceptance or that a configured count equals physical rereads.
+3. Capture once from a known position with direct SG_IO. Preserve partial results even if the run stops. Stop on physical distress, unexpected sense/residual or uncertain positioning, transport faults, or bounded no-progress (existing variable reader stops at three consecutive zero-byte medium errors). Do not automatically rewind, restart or SPACE after an uncertain error. Three zero-byte reads is a host guard, not a maximum number of physical rereads. Record actual stop reason; EOD, EOV label and host no-progress are different.
+4. Validate offline: frame lengths, hashes, status, filemarks, labels, declared counts and relevant format structures. If complete and consistent, archive; additional verification only where warranted. If incomplete or questionable, review tape condition and expected marginal recovery benefit.
+5. For incomplete but mechanically safe compatible tapes, use the qualified G11 fixed-512 path on TDC3660. It preserved normal serpentine end reversals while avoiding error-triggered reversals in observed passes. Keep frozen firmware, separate immutable pass directories, raw transferred bytes and journal. G11 is not a universal hardware solution or proof of no damage. Use bounded no-progress and physical distress stops. Never force a pass merely to meet a preset count. For very fragile tapes, skip the conventional pass if its recovery motion poses unacceptable risk; existing historical captures may supply logical boundaries instead.
+6. Align by exact context and verified cartridge identity, not READ ordinal. Keep alternate bytes, uncertain gaps, returned lengths and status. Variable captures contribute boundary evidence and sometimes missing payload; fixed passes contribute complementary pages and later regions. Do not treat fixed 512-byte tails as authentic bytes beyond a short original record. Do not silently truncate or zero-fill. Validate IBM labels, LIC extent counts, SCB and saved-object structure where applicable. A structurally valid candidate is not necessarily historically correct.
+7. Request further passes only with a documented recovery target and acceptable mechanical condition. Compare marginal new original-position evidence per pass, conflicts, logical coverage and motion; stop when gain no longer justifies wear.
+8. Preserve original capture archives, acquisition tool version, device identification, firmware hashes/settings, logs, checksums and manifests. Keep archival candidate and experimental installation derivative distinct; donor bytes from another position or release and synthetic repairs need explicit provenance. Test installation separately on disposable media/VM.
+
+## SLR5 qualification gates
+
+Follow [SLR5_RECOVERY_PROCEDURE.md](SLR5_RECOVERY_PROCEDURE.md) before archival use: arrival inspection, bus/identity, read block limits and mode pages; known-good expendable tape; verified retry limits and volatile readback; damaged expendable media to establish real motion, partial payload and post-error positioning. Record whether normal reading can resume after errors and under what conditions. SLR5 is a candidate for compatible QIC-120 media, not yet a validated replacement for any drive. The existing SG reader may require a model-specific sense/position adaptation. Preserve successful and unsuccessful tests. Do not modify SLR5 firmware as part of qualification.
+
+## Implementation follow-up
+
+- Model-scoped variable reader profile, verified configuration and stop policy for SLR5 after hardware tests.
+- Common manifest for variable and fixed passes, including record boundary evidence, per-read returned lengths and uncertain position.
+- Offline reconstruction tools and synthetic regression fixtures for residual tails, displaced sectors, ambiguous record boundaries and missing pages.
+- Preserve executable source, test fixtures and pinned versions for reproducibility; publish reusable code without private tape payloads or private upstream code.
+
+See [RECOVERY_PROCESS.md](RECOVERY_PROCESS.md), [SLR5_RECOVERY_PROCEDURE.md](SLR5_RECOVERY_PROCEDURE.md), and [G11 results](../research/tdc3660/ZR02_G11_PASS4_RECOVERY_RESULTS.md).
