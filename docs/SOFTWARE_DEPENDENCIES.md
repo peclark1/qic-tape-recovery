@@ -63,7 +63,6 @@ On Ubuntu, a starting environment is `sudo apt install python3 mt-st sg3-utils l
 
 ## Functional validation (separate from acquisition)
 
-- Solstice: https://github.com/neutronstarz/solstice — AS/400 emulation and install/restore experiments. Record exact source revision, configuration and tested tape hashes.
 - ZuluSCSI firmware: https://github.com/ZuluSCSI/ZuluSCSI-firmware — tape-image presentation to physical AS/400 hardware. Record hardware model, firmware revision and device configuration.
 
 Neither is a dependency of the direct-SCSI capture script.
