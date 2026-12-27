@@ -558,7 +558,7 @@ The following non-proprietary materials help preserve and communicate the method
 7. **Manifest schema and example reconstruction**, with reproducible build instructions and output hashes.
 8. **Tape/drive registry**, photos, restoration results and an unresolved-targeted-reread queue. Public versions should avoid customer identifiers.
 9. **A small test suite / CI**, including false-alignment, ambiguous fragments, zero-byte errors, incorrect TAP trailer, odd padding, and donor conflicts.
-10. **Compatibility notes** for SIMH/E11/AWS, ZuluSCSI, and Solstice, linked to the exact firmware/image versions actually tested.
+10. **Compatibility notes** for SIMH/E11/AWS, ZuluSCSI linked to the exact firmware/image versions actually tested.
 
 Do not add a permissive software license without first deciding what third-party code, if any, is incorporated. Do not commit raw IBM program media or private customer data.
 
