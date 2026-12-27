@@ -58,7 +58,7 @@ For any later controlled patch, pin source and output disk hashes, geometry, ori
 
 ## Separate functional and archival outcomes
 
-An installer can read ahead of the object being restored and can write damaged bytes without a media error. Correlate guest exception evidence, command traces, transfer frontiers and disk contents. Compare the same starting state and configuration with a known-good control. Don’s Solstice investigation traced its stop to ordering between the **#RIINSF** request and the **#RIINSRV** task-ended notification. Debugger watches and pauses affected the result. The physical B10’s **QINSTALL 0619 / MCH1210** is a separate observation. The earlier pre-QSYS Solstice QINITT exception is separate as well. Don’s 1988 worked example also identified a restore-ordering problem after document indexes were restored with QUSRSYS.
+An installer can read ahead of the object being restored and can write damaged bytes without a media error. Correlate guest exception evidence, command traces, transfer frontiers and disk contents. Compare the same starting state and configuration with a known-good control. Don’s investigation traced its stop to ordering between the **#RIINSF** request and the **#RIINSRV** task-ended notification. Debugger watches and pauses affected the result. The physical B10’s **QINSTALL 0619 / MCH1210** is a separate observation. The earlier pre-QSYS QINITT exception is separate as well. Don’s 1988 worked example also identified a restore-ordering problem after document indexes were restored with QUSRSYS.
 
 ## Utility inventory and project integration
 
