@@ -4,7 +4,7 @@ This dated supplement updates the [technical recovery process](RECOVERY_PROCESS.
 
 ## 1988 SAVSYS: functional OS/400 V1R1 recovery
 
-On November 22–23, the recovered 1988 two-volume SAVSYS set, together with B10 MULIC material, enabled installation of OS/400 V1R1 in the Solstice B10 environment. The system reached the OS/400 Main Menu and ran WRKSYSSTS. Manual B-mode IPL was the working path; repeated normal A-mode attempts stalled at C6004036 while successful sequential disk IPCF reads continued. The cause of the A-mode behavior remains unresolved.
+On November 22–23, the recovered 1988 two-volume SAVSYS set, together with B10 MULIC material, enabled installation of OS/400 V1R1 in the B10 environment. The system reached the OS/400 Main Menu and ran WRKSYSSTS. Manual B-mode IPL was the working path; repeated normal A-mode attempts stalled at C6004036 while successful sequential disk IPCF reads continued. The cause of the A-mode behavior remains unresolved.
 
 This demonstrates a successful installation and interactive operation with the selected recovery material. It does not establish byte-exact recovery of either tape, a successful unattended A-mode IPL, or restoration of every saved object. The exact input tape derivative hashes, emulator revision, configuration and test logs should be associated with the functional result before independent reproduction is claimed. Do not retroactively mark earlier derivatives as restore-tested.
 
